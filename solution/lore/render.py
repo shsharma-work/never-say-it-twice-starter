@@ -199,6 +199,8 @@ def _lore_md(ledger: Dict[str, Any]) -> str:
 
 def render(root: str, ledger: Dict[str, Any]) -> List[str]:
     """Write every output file. Returns project-relative paths that changed."""
+    if ledger.get("_corrupt"):
+        return []  # never rewrite the outputs from a ledger we could not read
     changed: List[str] = []
     live = [e for e in ledger["entries"] if model.is_live(e)]
 

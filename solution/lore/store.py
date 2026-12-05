@@ -82,13 +82,17 @@ def load_ledger(root: str, strict: bool = False) -> Dict[str, Any]:
     except (ValueError, TypeError) as e:
         if strict:
             raise LedgerError("ledger.json is not valid: %s" % e)
-        return empty_ledger()
+        broken = empty_ledger()
+        broken["_corrupt"] = True  # readable as empty, but never written back over the real file
+        return broken
     data.setdefault("version", LEDGER_VERSION)
     data.setdefault("next_id", len(data["entries"]) + 1)
     return data
 
 
 def save_ledger(root: str, ledger: Dict[str, Any]) -> None:
+    if ledger.get("_corrupt"):
+        raise LedgerError("ledger.json could not be read, so lore will not overwrite it")
     ensure_dirs(root)
     write_text(paths.ledger_path(root), json.dumps(ledger, indent=2, ensure_ascii=False) + "\n")
 

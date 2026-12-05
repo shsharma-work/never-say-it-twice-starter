@@ -175,3 +175,34 @@ class HooksTest(HookCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RobustnessTest(HookCase):
+    def test_hooks_are_fast_with_a_big_ledger(self):
+        import time
+        from lore import ops
+        self.write("CLAUDE.md", "# App\n")
+        self.commit()
+        for i in range(100):
+            ops.add(self.root, {"text": "Rule number %d about module_%d." % (i, i), "why": "Reason %d." % i, "distinct": True,
+                                "global_": True, "paths": ["mod%d/**" % i] if i % 2 else []})
+        for ev, extra in (("SessionStart", {"source": "startup"}), ("UserPromptSubmit", {"prompt": "From now on we always use tabs because of the linter."}),
+                          ("PreToolUse", {"tool_name": "Bash", "tool_input": {"command": "pip install x && npm test"}}),
+                          ("PreToolUse", {"tool_name": "Edit", "tool_input": {"file_path": os.path.join(self.root, "mod3/a.py")}})):
+            t0 = time.time()
+            self.hook(ev, **extra)
+            ms = (time.time() - t0) * 1000
+            self.assertLess(ms, 1500, "%s took %d ms" % (ev, ms))  # includes interpreter start; hook body is logged separately
+
+    def test_corrupt_ledger_fails_open(self):
+        self.write(".claude/lore/ledger.json", "{not json")
+        for ev, extra in (("SessionStart", {"source": "startup"}), ("PreToolUse", {"tool_name": "Bash", "tool_input": {"command": "ls"}}),
+                          ("UserPromptSubmit", {"prompt": "From now on use tabs because the linter wants it."}), ("Stop", {})):
+            self.hook(ev, **extra)  # exit 0, no crash
+        self.assertEqual(self.read(".claude/lore/ledger.json"), "{not json")  # never overwritten
+        code, out = self.lore("add", "--text", "Use tabs.", "--why", "Linter.", "--global")
+        self.assertNotEqual(code, 0)
+        self.assertEqual(self.read(".claude/lore/ledger.json"), "{not json")
+        code, out = self.lore("check")
+        self.assertEqual(code, 1)
+        self.assertIn("not valid", out)
