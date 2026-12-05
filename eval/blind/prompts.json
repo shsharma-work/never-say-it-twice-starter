@@ -1,0 +1,602 @@
+[
+ {
+  "text": "for this file only, disable the no-explicit-any lint rule, it's generated code",
+  "label": "ignore",
+  "kind": "one-off"
+ },
+ {
+  "text": "skip the e2e tests on this run, I just want unit results fast",
+  "label": "ignore",
+  "kind": "one-off"
+ },
+ {
+  "text": "prod S3 bucket names are prefixed acme-prod-, the IAM policies are scoped to that prefix",
+  "label": "remember",
+  "kind": "constraint"
+ },
+ {
+  "text": "let's try a Set here and see if the benchmark improves",
+  "label": "ignore",
+  "kind": "task"
+ },
+ {
+  "text": "no merges to main until the 4.2 release is cut",
+  "label": "remember",
+  "kind": "temporary-freeze"
+ },
+ {
+  "text": "Kafka topic naming is <domain>.<entity>.<event>.v<N>, e.g. orders.order.created.v1",
+  "label": "remember",
+  "kind": "convention"
+ },
+ {
+  "text": "until the tests pass, keep iterating on the fix",
+  "label": "ignore",
+  "kind": "task-with-keyword"
+ },
+ {
+  "text": "why does the Go build fail on my M1 but not in CI?",
+  "label": "ignore",
+  "kind": "question"
+ },
+ {
+  "text": "add set -euo pipefail to the top of deploy.sh",
+  "label": "ignore",
+  "kind": "task"
+ },
+ {
+  "text": "we use pnpm in this repo, not npm",
+  "label": "remember",
+  "kind": "convention"
+ },
+ {
+  "text": "fyi Sam owns billing, loop him in on anything touching invoices",
+  "label": "remember",
+  "kind": "owner"
+ },
+ {
+  "text": "until the SOC2 audit wraps up (end of Feb) no new third-party SaaS integrations without a security review",
+  "label": "remember",
+  "kind": "temporary-rule"
+ },
+ {
+  "text": "Can you rename the helper to parseConfig? oh and fwiw, config keys are kebab-case in yaml and get mapped to camelCase at load time, that's intentional so don't 'fix' it",
+  "label": "remember",
+  "kind": "embedded-convention"
+ },
+ {
+  "text": "in this function only it's fine to unwrap() since we validated above",
+  "label": "ignore",
+  "kind": "one-off"
+ },
+ {
+  "text": "so for future reference the mobile app talks to /api/v2 only, v1 is web-only",
+  "label": "remember",
+  "kind": "fact"
+ },
+ {
+  "text": "Rust crates in this workspace target MSRV 1.74, so no std APIs newer than that",
+  "label": "remember",
+  "kind": "constraint"
+ },
+ {
+  "text": "Invoices must never be hard-deleted, soft delete via deleted_at only (audit requirement)",
+  "label": "remember",
+  "kind": "constraint"
+ },
+ {
+  "text": "nope, we dont do default exports in this codebase. named exports only",
+  "label": "remember",
+  "kind": "correction"
+ },
+ {
+  "text": "Again: tests hit the docker postgres, not sqlite. sqlite hides the jsonb bugs",
+  "label": "remember",
+  "kind": "correction"
+ },
+ {
+  "text": "keep retrying the connection until it succeeds or 5 attempts pass",
+  "label": "ignore",
+  "kind": "task-with-keyword"
+ },
+ {
+  "text": "hmm what if we cached the token in memory instead, would that be faster?",
+  "label": "ignore",
+  "kind": "hypothetical"
+ },
+ {
+  "text": "add an index on orders(customer_id, created_at) in a new migration",
+  "label": "ignore",
+  "kind": "task"
+ },
+ {
+  "text": "Please add pagination to the /users endpoint. Also heads up, every new endpoint needs an entry in openapi.yaml or CI fails the contract check.",
+  "label": "remember",
+  "kind": "embedded-constraint"
+ },
+ {
+  "text": "refactor processOrder so it never mutates its input",
+  "label": "ignore",
+  "kind": "task-with-keyword"
+ },
+ {
+  "text": "partner API rate limit is 50 req/s per key, anything batchy needs to throttle",
+  "label": "remember",
+  "kind": "constraint"
+ },
+ {
+  "text": "yaml in this repo is 2-space indent, the helm linter is picky about it",
+  "label": "remember",
+  "kind": "convention"
+ },
+ {
+  "text": "should PRs need two approvals? what do other teams do?",
+  "label": "ignore",
+  "kind": "question"
+ },
+ {
+  "text": "what's the difference between Arc<Mutex<T>> and RwLock here?",
+  "label": "ignore",
+  "kind": "question"
+ },
+ {
+  "text": "update the README with the new env vars",
+  "label": "ignore",
+  "kind": "task"
+ },
+ {
+  "text": "error codes in the Go services come from errcodes.go, don't invent string codes inline",
+  "label": "remember",
+  "kind": "convention"
+ },
+ {
+  "text": "I wonder if we should move to pnpm someday",
+  "label": "ignore",
+  "kind": "musing"
+ },
+ {
+  "text": "PRs need two approvals here before merge",
+  "label": "remember",
+  "kind": "team-policy"
+ },
+ {
+  "text": "always run the integration tests with -p 1, they share a DB and parallel runs deadlock",
+  "label": "remember",
+  "kind": "rule"
+ },
+ {
+  "text": "always use the Money type for currency amounts, never float",
+  "label": "remember",
+  "kind": "rule"
+ },
+ {
+  "text": "this PR adds the CSV export, can you review it?",
+  "label": "ignore",
+  "kind": "task"
+ },
+ {
+  "text": "Ana owns the Airflow DAGs; if one needs changes, open an issue for her rather than editing it",
+  "label": "remember",
+  "kind": "owner"
+ },
+ {
+  "text": "go errors get wrapped with fmt.Errorf(\"...: %w\", err), dont use pkg/errors anymore",
+  "label": "remember",
+  "kind": "convention"
+ },
+ {
+  "text": "if we were to switch to Bun, what would break?",
+  "label": "ignore",
+  "kind": "hypothetical"
+ },
+ {
+  "text": "pin numpy<2 for now, torch 2.1 wheels break with it. revisit when we upgrade torch",
+  "label": "remember",
+  "kind": "temporary-rule"
+ },
+ {
+  "text": "just this once, skip the pre-commit hook so I can push the WIP",
+  "label": "ignore",
+  "kind": "one-off"
+ },
+ {
+  "text": "draft a slack message to the team summarizing the outage",
+  "label": "ignore",
+  "kind": "task"
+ },
+ {
+  "text": "index migrations on the big tables (orders, events) have to use CREATE INDEX CONCURRENTLY, we took prod down once doing it without",
+  "label": "remember",
+  "kind": "failure-report"
+ },
+ {
+  "text": "can you explain how the sqlx transaction gets committed here",
+  "label": "ignore",
+  "kind": "question"
+ },
+ {
+  "text": "did Sam already review the billing PR?",
+  "label": "ignore",
+  "kind": "question"
+ },
+ {
+  "text": "dont bump react past 18.x, the design system lib breaks on 19",
+  "label": "remember",
+  "kind": "constraint"
+ },
+ {
+  "text": "Dev is on-call through Friday, run any prod config change by him first",
+  "label": "remember",
+  "kind": "temporary-owner"
+ },
+ {
+  "text": "Commit messages follow conventional commits (feat:, fix:, chore:), the changelog generator depends on it",
+  "label": "remember",
+  "kind": "convention"
+ },
+ {
+  "text": "Frontend: no new CSS files, tailwind utility classes only. we're migrating off scss",
+  "label": "remember",
+  "kind": "convention"
+ },
+ {
+  "text": "beta customers get the new dashboard only after Lena flips the flag. engineering doesn't touch that flag",
+  "label": "remember",
+  "kind": "owner"
+ },
+ {
+  "text": "morning! what were we working on yesterday?",
+  "label": "ignore",
+  "kind": "chit-chat"
+ },
+ {
+  "text": "convert these callbacks to async/await",
+  "label": "ignore",
+  "kind": "task"
+ },
+ {
+  "text": "should we always wrap errors with %w or is that overkill?",
+  "label": "ignore",
+  "kind": "question"
+ },
+ {
+  "text": "From now on, run `make lint` before you tell me something is done",
+  "label": "remember",
+  "kind": "rule"
+ },
+ {
+  "text": "write a doc comment explaining that this function must be called with the lock held",
+  "label": "ignore",
+  "kind": "task-with-keyword"
+ },
+ {
+  "text": "write a SQL query that returns customers who never placed an order",
+  "label": "ignore",
+  "kind": "task-with-keyword"
+ },
+ {
+  "text": "lol yeah that regex is cursed",
+  "label": "ignore",
+  "kind": "chit-chat"
+ },
+ {
+  "text": "the variable name on line 88 should be plural",
+  "label": "ignore",
+  "kind": "single-line-review"
+ },
+ {
+  "text": "add a TODO saying we should remove this shim after the migration",
+  "label": "ignore",
+  "kind": "task"
+ },
+ {
+  "text": "make sure the loop always terminates in this function",
+  "label": "ignore",
+  "kind": "task-with-keyword"
+ },
+ {
+  "text": "can you check whether we always close the file handle in read_config?",
+  "label": "ignore",
+  "kind": "question"
+ },
+ {
+  "text": "Dates are stored in UTC and converted in the client. Server code shouldn't know about timezones.",
+  "label": "remember",
+  "kind": "convention"
+ },
+ {
+  "text": "Java side: we're stuck on 17, can't move to 21 until the Spring Boot 3.3 upgrade lands",
+  "label": "remember",
+  "kind": "constraint"
+ },
+ {
+  "text": "careful, users.email is case-sensitive in prod (the citext migration never shipped), so lowercase before comparing",
+  "label": "remember",
+  "kind": "constraint"
+ },
+ {
+  "text": "rerun the failing test with -v",
+  "label": "ignore",
+  "kind": "task"
+ },
+ {
+  "text": "can you add a retry to the S3 upload in uploader.py",
+  "label": "ignore",
+  "kind": "task"
+ },
+ {
+  "text": "terraform is applied only from CI. nobody runs apply locally",
+  "label": "remember",
+  "kind": "team-policy"
+ },
+ {
+  "text": "nit: extra blank line here",
+  "label": "ignore",
+  "kind": "single-line-review"
+ },
+ {
+  "text": "sorry, typo, I meant userId not userID in my last message",
+  "label": "ignore",
+  "kind": "message-correction"
+ },
+ {
+  "text": "can you mock the Stripe client in this test?",
+  "label": "ignore",
+  "kind": "task"
+ },
+ {
+  "text": "I said no ORMs in the reporting service. raw SQL with sqlc. please redo it that way",
+  "label": "remember",
+  "kind": "correction"
+ },
+ {
+  "text": "the outage on tuesday was the connection pool: max_connections was 100 and pgbouncer only allows 20. app pool size has to stay <= the pgbouncer limit",
+  "label": "remember",
+  "kind": "failure-report"
+ },
+ {
+  "text": "the v3 api has to be shut off by March 31, it's a legal deadline",
+  "label": "remember",
+  "kind": "deadline"
+ },
+ {
+  "text": "logs go through our structlog wrapper (app.logging.get_logger), print statements get rejected in review",
+  "label": "remember",
+  "kind": "convention"
+ },
+ {
+  "text": "port this bash script to Python",
+  "label": "ignore",
+  "kind": "task"
+ },
+ {
+  "text": "Hold off on any changes to the feature store schema until the data team finishes the backfill (ETA next Thursday)",
+  "label": "remember",
+  "kind": "temporary-freeze"
+ },
+ {
+  "text": "ok cool, looks good",
+  "label": "ignore",
+  "kind": "chit-chat"
+ },
+ {
+  "text": "make the button blue for now, I'll check with design tomorrow",
+  "label": "ignore",
+  "kind": "one-off"
+ },
+ {
+  "text": "build is green now, merging",
+  "label": "ignore",
+  "kind": "status-update"
+ },
+ {
+  "text": "keep the LEGACY_PRICING flag on until finance signs off on the new model",
+  "label": "remember",
+  "kind": "temporary-rule"
+ },
+ {
+  "text": "wait, don't run the migration yet, I want to read it first",
+  "label": "ignore",
+  "kind": "one-off"
+ },
+ {
+  "text": "We tried bumping the gRPC keepalive to 10s and the ALB started killing connections, so leave it at 60s",
+  "label": "remember",
+  "kind": "failure-report"
+ },
+ {
+  "text": "sql migrations are forward-only here, we don't write down migrations",
+  "label": "remember",
+  "kind": "convention"
+ },
+ {
+  "text": "rename tmp to retryCount on line 42",
+  "label": "ignore",
+  "kind": "single-line-review"
+ },
+ {
+  "text": "the staging deploy broke last week because someone ran migrations without the lock flag. migrations go through `make migrate` only",
+  "label": "remember",
+  "kind": "failure-report"
+ },
+ {
+  "text": "Hypothetically, if Postgres went down, would the queue keep accepting jobs?",
+  "label": "ignore",
+  "kind": "hypothetical"
+ },
+ {
+  "text": "what would happen if we set concurrencyPolicy to Allow?",
+  "label": "ignore",
+  "kind": "hypothetical"
+ },
+ {
+  "text": "delete the commented-out code in handlers.go",
+  "label": "ignore",
+  "kind": "task"
+ },
+ {
+  "text": "generate a Dockerfile for the worker service",
+  "label": "ignore",
+  "kind": "task"
+ },
+ {
+  "text": "write a test that checks the function never returns null for empty input",
+  "label": "ignore",
+  "kind": "task-with-keyword"
+ },
+ {
+  "text": "for this PR don't worry about the coverage threshold",
+  "label": "ignore",
+  "kind": "one-off"
+ },
+ {
+  "text": "is Java 21 supported by our Gradle version?",
+  "label": "ignore",
+  "kind": "question"
+ },
+ {
+  "text": "the deploy failed with exit code 137, can you look at the logs?",
+  "label": "ignore",
+  "kind": "task"
+ },
+ {
+  "text": "bump the timeout to 30s for now while I debug this",
+  "label": "ignore",
+  "kind": "one-off"
+ },
+ {
+  "text": "the release-2.8 branch is frozen except for cherry-picks Marta approves",
+  "label": "remember",
+  "kind": "temporary-freeze"
+ },
+ {
+  "text": "last time the cron ran twice cuz the k8s CronJob concurrencyPolicy defaulted to Allow. it's Forbid now and it stays that way",
+  "label": "remember",
+  "kind": "failure-report"
+ },
+ {
+  "text": "never mind, revert that last change",
+  "label": "ignore",
+  "kind": "task-with-keyword"
+ },
+ {
+  "text": "use a HashMap here instead of scanning the Vec",
+  "label": "ignore",
+  "kind": "single-line-review"
+ },
+ {
+  "text": "Background jobs have to be idempotent. sidekiq retries them and we double-charged a customer in October because one wasn't",
+  "label": "remember",
+  "kind": "failure-report"
+ },
+ {
+  "text": "this line should use const instead of let",
+  "label": "ignore",
+  "kind": "single-line-review"
+ },
+ {
+  "text": "can you profile the /search endpoint, it's slow today",
+  "label": "ignore",
+  "kind": "task"
+ },
+ {
+  "text": "hey, that's the second time you've added axios. we use the fetch wrapper in lib/http. please stop",
+  "label": "remember",
+  "kind": "correction"
+ },
+ {
+  "text": "fix the flaky test in test_orders.py, and btw we mock time with freezegun everywhere, not by monkeypatching datetime. Now go",
+  "label": "remember",
+  "kind": "embedded-convention"
+ },
+ {
+  "text": "GA launch is Jan 20. anything not merged by Jan 13 slips to the next release",
+  "label": "remember",
+  "kind": "deadline"
+ },
+ {
+  "text": "the CI runners are arm64 now so any docker image you add needs a multi-arch build",
+  "label": "remember",
+  "kind": "constraint"
+ },
+ {
+  "text": "Priya is the owner for the auth service, any change there needs her review",
+  "label": "remember",
+  "kind": "owner"
+ },
+ {
+  "text": "I told you not to touch the generated protobuf files, they get overwritten by buf generate",
+  "label": "remember",
+  "kind": "correction"
+ },
+ {
+  "text": "we agreed in standup to drop Python 3.9, min supported is 3.11 now",
+  "label": "remember",
+  "kind": "decision"
+ },
+ {
+  "text": "what does --frozen-lockfile actually do?",
+  "label": "ignore",
+  "kind": "question"
+ },
+ {
+  "text": "note: Redis is ephemeral on the preview envs, don't rely on it for anything that needs to persist",
+  "label": "remember",
+  "kind": "constraint"
+ },
+ {
+  "text": "the function must return a sorted list and right now it doesn't, fix it",
+  "label": "ignore",
+  "kind": "task-with-keyword"
+ },
+ {
+  "text": "never push directly to main, open a PR even for one-liners",
+  "label": "remember",
+  "kind": "rule"
+ },
+ {
+  "text": "code freeze on checkout till Jan 6, hotfixes only",
+  "label": "remember",
+  "kind": "temporary-freeze"
+ },
+ {
+  "text": "thanks, that worked!",
+  "label": "ignore",
+  "kind": "chit-chat"
+ },
+ {
+  "text": "good catch, thanks for spotting the off-by-one",
+  "label": "ignore",
+  "kind": "chit-chat"
+ },
+ {
+  "text": "decided: postgres advisory locks for the scheduler, not redlock",
+  "label": "remember",
+  "kind": "decision"
+ },
+ {
+  "text": "remember: api responses are snake_case, the frontend does the conversion",
+  "label": "remember",
+  "kind": "convention"
+ },
+ {
+  "text": "heading to lunch, keep going on the refactor",
+  "label": "ignore",
+  "kind": "status-update"
+ },
+ {
+  "text": "Remember the docs site deploys from the gh-pages branch, it's generated, don't edit it by hand",
+  "label": "remember",
+  "kind": "convention"
+ },
+ {
+  "text": "teh payments service is owned by the platform team now, not us. route questions to #platform-payments",
+  "label": "remember",
+  "kind": "owner"
+ },
+ {
+  "text": "ok so the decision is: monorepo stays, we're not splitting the admin app out",
+  "label": "remember",
+  "kind": "decision"
+ }
+]

@@ -27,13 +27,43 @@ FAMILIES = {
     r"allow it (?:this|once)|it'?s (?:fine|ok|okay) this time|(?:do it|run it|you may) anyway)\b",
 }
 NEGATIVE = re.compile(
-    r"\b(?:what if|should we|would it|could we|do we|does it|is it|are we|can you explain|why does|just this once|"
+    r"\b(?:hypothetically|I wonder|wondering|nit:|on line \d+|line \d+|what if|should we|would it|could we|do we|does it|is it|are we|can you explain|why does|just this once|"
     r"for this (?:file|change|one|test|commit) only|only for this|never ?mind|ignore that)\b",
     re.I,
 )
 QUESTION = re.compile(r"(?i)^\s*(?:does|do|is|are|can|could|would|should|what|why|how|when|where|which|who|will|did|has|have)\b")
 COMPILED = {k: re.compile(v, re.I | re.M) for k, v in FAMILIES.items()}
 CODE_BLOCK = re.compile(r"```.*?```", re.S)
+
+
+# Signals that something is meant to last (unambiguous on their own).
+LASTING = re.compile(
+    r"(?i)\b(?:from now on|going forward|moving forward|for future reference|for the record|remember:|note:|fyi|fwiw|heads up|"
+    r"until (?:\w+ ){1,3}(?:signs? off|approves?|says? so|gives? the ok|confirms?)|that'?s intentional|on purpose|"
+    r"(?:the )?decision is|decided:?|we (?:agreed|decided|chose|settled|went with|switched|moved|use|always|never|don'?t)|"
+    r"convention|policy|the rule is|standard is|owned by|owns|owner|on-?call|deadline|legal|frozen|freeze|"
+    r"stays? (?:that way|at|on|in|the same)|it stays|nobody|no one|everyone|anyone|in this (?:repo|project|codebase|workspace|service)|"
+    r"our (?:\w+ )?(?:wrapper|convention|standard|rule|policy|team)|naming is|are prefixed|follows?|target(?:s)? msrv|"
+    r"outage|took (?:\w+ )?down|incident|double[- ]charged|broke|went down|killed|"
+    r"(?:I|we) (?:said|told you|already said)|again:|redo it|"
+    r"before (?:every|each|any) |every time|each time|whenever|only (?:from|via|through|in)|"
+    r"(?:has|have|need|needs) to (?:stay|be|go|use|follow|target)|must (?:stay|be|go|use|follow|not)|"
+    r"not us|route (?:questions|requests)|needs? (?:her|his|their|\w+'s) (?:review|approval|sign-?off)|approves?)\b"
+)
+# Explicit markers that count even inside a task request ("Fix X; fyi we always Y").
+EXPLICIT = re.compile(
+    r"(?i)\b(?:from now on|going forward|for future reference|for the record|remember:|note:|fyi|fwiw|heads up|by the way|btw|"
+    r"(?:the )?decision is|decided:|we (?:agreed|decided)|convention|policy|the rule is|again:|(?:I|we) (?:said|told you)|"
+    r"that'?s intentional|on purpose|until (?:\w+ ){1,3}(?:signs? off|approves?|says? so|confirms?))\b"
+)
+# Words that sound like rules but are just as common inside a one-off task ("make it never return null").
+AMBIGUOUS = re.compile(r"(?i)\b(?:always|never|must|should|has to|have to|needs? to|until|for now|instead of|don'?t|do not|make sure|avoid|only)\b")
+IMPERATIVE = re.compile(
+    r"(?i)^\s*(?:please\s+|pls\s+|ok(?:ay)?,?\s+|so\s+|hey,?\s+|now\s+|also\s+|and\s+)*(?:fix|write|add|refactor|make|update|create|implement|"
+    r"remove|delete|rename|run|use|change|bump|wait|move|convert|keep|set|put|try|check|look|show|explain|help|build|deploy|"
+    r"revert|undo|rewrite|clean|format|generate|install|open|test|debug|review|merge|push|commit|split|extract|replace|"
+    r"migrate|document|draft|summari[sz]e|list|find|search|read|tell|give|send|retry|disable|enable|skip|ignore|let'?s see)\b"
+)
 
 
 def detect(prompt: str) -> Dict[str, Any]:
@@ -51,17 +81,31 @@ def detect(prompt: str) -> Dict[str, Any]:
         if m:
             fams.append(k)
             phrases.append(m.group(0).strip())
+    lasting = LASTING.search(text)
+    if lasting:
+        phrases.insert(0, lasting.group(0).strip())
     res["families"], res["phrases"] = fams, phrases
-    neg = bool(NEGATIVE.search(text)) or bool(QUESTION.match(text) and text.rstrip().endswith("?"))
-    question_only = text.rstrip().endswith("?") and "durable" not in fams
+    question = text.rstrip().endswith("?")
+    neg = bool(NEGATIVE.search(text)) or (question and not lasting)
+    imperative = bool(IMPERATIVE.match(text))
+    # Every sentence after the first that is a statement counts too ("Fix X, and btw we mock time with freezegun").
+    sentences = [x.strip() for x in re.split(r"(?<=[.!;?])\s+|,\s*(?:and\s+)?(?:btw|by the way|fyi|fwiw|also|oh and(?: fwiw)?)\b,?", text) if x.strip()]
+    statement = any(len(x.split()) >= 5 and not IMPERATIVE.match(x) and not x.endswith("?") for x in sentences)
     d = "durable" in fams
-    if "correction" in fams or ("failure" in fams and ("reason" in fams or "durable" in fams)):
+    if imperative and not statement:
+        lasting = EXPLICIT.search(text)  # inside a task request only explicit markers count
+    if "correction" in fams or ("failure" in fams and not neg and ({"reason", "durable"} & set(fams) or lasting)):
         res["strength"] = "strong"
-    elif d and not neg and ({"reason", "temporal", "owner"} & set(fams)):
+    elif (lasting or (d and not imperative)) and not neg and ({"reason", "temporal", "owner"} & set(fams)):
         res["strength"] = "strong"
-    elif (d or "temporal" in fams) and not question_only and not neg:
+    elif lasting and not neg:
         res["strength"] = "weak"
+    elif d and not neg and not (imperative and AMBIGUOUS.search(text) and not statement):
+        res["strength"] = "weak"
+    elif statement and not neg and not imperative:
+        res["strength"] = "weak"  # a plain statement about the project: Claude decides
     res["negative"] = neg
+    res["imperative"] = imperative
     return res
 
 
