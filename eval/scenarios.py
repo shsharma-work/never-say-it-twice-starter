@@ -345,7 +345,7 @@ def s6b():
         cm = ctx.read("CLAUDE.md") + "".join(open(p).read() for p in glob.glob(os.path.join(ctx.root, ".claude/rules/lore/*.md")))
         return [
             ("one note, not two", len(es) == 1, [x["text"] for x in ctx.live()]),
-            ("one line in the instruction files", len(re.findall(r"(?i)type (hint|annotation)", cm)) == 1, ""),
+            ("one line in the instruction files", len([l for l in cm.splitlines() if re.search(r"(?i)type (hint|annotation)", l)]) == 1, ""),
         ]
 
     return {"play": play, "check": check}

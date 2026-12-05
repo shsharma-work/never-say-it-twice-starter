@@ -152,6 +152,8 @@ class InferAndLineCheckTest(RepoCase):
         self.assertEqual(r.entry["until"][0]["arg"], "billing-rewrite")
         r = ops.add(self.root, {"text": "Keep the v1 endpoints until we ship 2.0.", "why": "Mobile app.", "global_": True, "distinct": True})
         self.assertEqual(r.entry["until"][0], {"kind": "version_gte", "arg": "2.0"})
+        r = ops.add(self.root, {"text": "Keep v2 shims working until 3.0 ships.", "why": "Old clients.", "global_": True, "distinct": True})
+        self.assertEqual(r.entry["until"][0], {"kind": "version_gte", "arg": "3.0"})
         r = ops.add(self.root, {"text": "Skip test_upload until Dec 20.", "why": "Flaky.", "global_": True, "distinct": True})
         self.assertEqual(r.entry["until"][0]["kind"], "date")
         self.assertTrue(r.entry["until"][0]["arg"].endswith("-12-20"))

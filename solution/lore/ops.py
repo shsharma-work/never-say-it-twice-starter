@@ -57,7 +57,8 @@ def infer_until(root: str, text: str) -> List[Dict[str, Any]]:
         r"\buntil\s+(?:the\s+)?branch\s+`?([\w./-]+)`?\s+(?:is\s+|gets\s+)?merged", t, re.I)
     if m and m.group(1).lower() not in ("branch", "pr", "it", "this", "that", "rewrite", "redesign"):
         out.append({"kind": "branch_merged", "arg": m.group(1)})
-    m = re.search(r"\buntil\s+(?:we\s+)?(?:ship|release|reach|hit|cut)\s+(?:version\s+)?v?(\d+\.\d+(?:\.\d+)?)", t, re.I)
+    m = re.search(r"\buntil\s+(?:we\s+)?(?:ship|release|reach|hit|cut)\s+(?:version\s+)?v?(\d+\.\d+(?:\.\d+)?)", t, re.I) or re.search(
+        r"\buntil\s+(?:version\s+|release\s+)?v?(\d+\.\d+(?:\.\d+)?)\s+(?:ships|lands|is\s+(?:released|out|shipped|live|done))", t, re.I)
     if m:
         out.append({"kind": "version_gte", "arg": m.group(1)})
     m = re.search(r"\b(?:until|till|through|on)\s+(\d{4}-\d{2}-\d{2})\b", t)
@@ -106,7 +107,7 @@ def add(root: str, o: Dict[str, Any]) -> Result:
         return Result(USAGE, "lore: --until %s" % e)
     inferred = False
     if not until and kind != "lesson":
-        until = infer_until(root, text + " " + why)
+        until = infer_until(root, text + " " + why + " " + (o.get("quote") or _last_cue(root).get("quote", "")))
         inferred = bool(until)
     cue = _last_cue(root)
     quote = o.get("quote") or (cue.get("quote") if kind != "lesson" else "") or ""
