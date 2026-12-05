@@ -1,0 +1,500 @@
+"""Operations shared by the `lore` command and the hooks."""
+
+import hashlib
+import os
+import re
+from typing import Any, Dict, List, Optional, Tuple
+
+from . import anchors, conditions, instructions, model, paths, render, secrets, store, textsim
+
+OK, USAGE, SECRET, DECIDE, NOTFOUND = 0, 2, 3, 4, 5
+
+
+class Result:
+    def __init__(self, code: int, message: str, entry: Optional[Dict[str, Any]] = None):
+        self.code, self.message, self.entry = code, message, entry
+
+
+def resolve_who(root: str, who: str) -> str:
+    """Replace 'user'/'me'/'I' with the git user name, so notes name real people."""
+    name = paths.git_user(root)
+    who = (who or "").strip()
+    if not who or who.lower() in ("user", "me", "i", "the user", "unknown", "you"):
+        return name
+    if name != "the user":
+        who = re.sub(r"\b(?:the user|user|me)\b", name, who, flags=re.I)
+        who = re.sub(r"(?<![\w'])I(?![\w'])", name, who)
+    return who
+
+
+def _last_cue(root: str) -> Dict[str, Any]:
+    st = store.load_state(root)
+    return st.get("last_cue") or {}
+
+
+def _mentioned_dirs(root: str, text: str) -> List[str]:
+    found = []
+    for a in anchors.extract(root, text):
+        if a["kind"] != "path":
+            continue
+        p = a["value"].rstrip("/")
+        if os.path.isdir(os.path.join(root, p)):
+            found.append(p + "/**")
+        elif "/" in p:
+            found.append(p)
+    return found
+
+
+def add(root: str, o: Dict[str, Any]) -> Result:
+    """Record a note. o: text, why, who, kind, paths, tasks, on, until, anchor, forbid_*, level,
+    block_after, quote, supersedes, replaces_line, distinct, global_, source_type, session, verified."""
+    text = model.clean_sentence(o.get("text") or "")
+    why = model.clean_sentence(o.get("why") or "")
+    if not text:
+        return Result(USAGE, "lore: --text is required: the note itself, as one sentence.")
+    if not why:
+        return Result(
+            USAGE,
+            "lore: --why is required. Use the reason the user gave. If they gave none, ask once; "
+            "if the reason is obvious from context, write it as 'inferred: …'.",
+        )
+    for field in ("text", "why", "who"):
+        kinds = secrets.find(o.get(field) or "", root)
+        if kinds:
+            return Result(
+                SECRET,
+                "lore: refused: --%s contains what looks like %s. Never store the value. Record where it lives instead, "
+                "e.g. 'The staging API key is in .env as STAGING_API_KEY.'" % (field, ", ".join(kinds)),
+            )
+    kind = o.get("kind") or "decision"
+    if kind not in model.KINDS:
+        return Result(USAGE, "lore: --kind must be one of %s." % ", ".join(model.KINDS))
+    scope_paths = [p for p in (o.get("paths") or []) if p]
+    tasks = [t.strip().lower() for t in (o.get("tasks") or []) if t.strip()]
+    on = [x for x in (o.get("on") or []) if x]
+    try:
+        until = [conditions.parse(u) for u in (o.get("until") or [])]
+    except ValueError as e:
+        return Result(USAGE, "lore: --until %s" % e)
+    cue = _last_cue(root)
+    quote = o.get("quote") or (cue.get("quote") if kind != "lesson" else "") or ""
+    quote = secrets.mask(quote, root)
+
+    with store.locked(root):
+        ledger = store.load_ledger(root)
+        live = [e for e in ledger["entries"] if model.is_live(e)]
+
+        # Scope nudge: the note names a folder but has no scope.
+        if not (scope_paths or tasks or on or o.get("global_") or o.get("supersedes") or o.get("replaces_line")) and kind != "lesson":
+            dirs = _mentioned_dirs(root, text)
+            if dirs:
+                return Result(
+                    DECIDE,
+                    "lore: this note names %s. If it only matters there, re-run with --paths '%s' so it shows up only "
+                    "when that code is touched. If it applies to the whole project, re-run with --global."
+                    % (", ".join("`%s`" % d.rstrip("*").rstrip("/") for d in dirs), ",".join(dirs)),
+                )
+
+        # Duplicate / contradiction gate.
+        if not (o.get("supersedes") or o.get("replaces_line") or o.get("distinct")):
+            cands = [(e["id"], e["text"]) for e in live]
+            human = instructions.all_lines(root)
+            cands += [("%s:%d" % (h["file"], h["line"]), h["text"]) for h in human]
+            matches = textsim.best_matches(text, cands, limit=3, floor=0.45)
+            dup = [m for m in matches if m["kind"] == textsim.DUPLICATE and m["key"].startswith("L-")]
+            if dup:
+                e = store.find(ledger, dup[0]["key"])
+                if e and model.scope_of(e)["paths"] == scope_paths:
+                    e["seen"] = int(e.get("seen", 1)) + 1
+                    model.add_history(e, "said again%s" % (': "%s"' % model.short(quote, 120) if quote else ""))
+                    store.save_ledger(root, ledger)
+                    render.render(root, ledger)
+                    _clear_cue(root)
+                    return Result(OK, "lore: already recorded as %s (now seen %d times). Nothing new added." % (e["id"], e["seen"]), e)
+            similar = [m for m in matches if m["kind"] in (textsim.DUPLICATE, textsim.SIMILAR)]
+            if similar:
+                lines = ["lore: similar notes already exist. Decide, then re-run the same command plus one of:"]
+                for m in similar:
+                    flag = "--supersedes %s" % m["key"] if m["key"].startswith("L-") else "--replaces-line %s" % m["key"]
+                    lines.append("  %s   (the new note replaces this one) \"%s\"" % (flag, model.short(m["text"], 90)))
+                lines.append("  --distinct   (both are true; keep both)")
+                return Result(DECIDE, "\n".join(lines))
+
+        e = model.new_entry(
+            store.next_id(ledger),
+            text,
+            why,
+            resolve_who(root, o.get("who") or ""),
+            kind=kind,
+            source_type=o.get("source_type") or ("user" if kind != "lesson" else "failure"),
+            quote=quote,
+            session=o.get("session") or cue.get("session", ""),
+            recorded_by=o.get("recorded_by") or "Claude via lore",
+        )
+        e["scope"] = {"paths": scope_paths, "tasks": tasks, "on": on}
+        for c in until:
+            conditions.snapshot(root, c)
+        e["until"] = until
+        anc = anchors.extract(root, text)
+        for a in o.get("anchor") or []:
+            k, _, v = a.partition(":")
+            if v:
+                anc.append({"kind": k, "value": v})
+        e["anchors"] = anc
+        if o.get("source_extra"):
+            e["source"].update(o["source_extra"])
+        e["verified"] = bool(o.get("verified"))
+        fb, fp, fc = o.get("forbid_bash"), o.get("forbid_path"), o.get("forbid_content")
+        if fb or fp or fc:
+            for rx in (fb, fc):
+                if rx:
+                    try:
+                        re.compile(rx)
+                    except re.error as err:
+                        return Result(USAGE, "lore: bad regex %r: %s" % (rx, err))
+            e["enforce"] = {
+                "bash": fb or None,
+                "path": fp or None,
+                "content": fc or None,
+                "level": o.get("level") or "remind",
+                "block_after": int(o.get("block_after") or 2),
+            }
+        head = paths.git(["rev-parse", "--short", "HEAD"], cwd=root)
+        if head:
+            e["source"]["commit"] = head
+
+        notes = []
+        for sid in o.get("supersedes") or []:
+            old = store.find(ledger, sid)
+            if not old:
+                return Result(NOTFOUND, "lore: no note %s." % sid)
+            old["status"], old["superseded_by"] = "superseded", e["id"]
+            old["status_reason"] = "replaced by %s" % e["id"]
+            model.add_history(old, "replaced by %s: %s" % (e["id"], model.short(text, 100)))
+            e["supersedes"].append(old["id"])
+            model.add_history(e, "replaces %s: %s" % (old["id"], model.short(old["text"], 100)))
+            if old.get("placement"):
+                e["placement"], old["placement"] = old["placement"], None
+            if not e["scope"]["paths"] and not tasks and not on:
+                e["scope"] = old.get("scope") or e["scope"]
+            notes.append("replaced %s" % old["id"])
+        if o.get("replaces_line"):
+            try:
+                f, n = instructions.parse_ref(o["replaces_line"])
+                raw = store.read_text(os.path.join(root, f)).splitlines()[n - 1]
+            except (ValueError, IndexError):
+                return Result(NOTFOUND, "lore: can't find line %s." % o["replaces_line"])
+            e["placement"] = {"file": f, "text": raw}
+            e["source"]["ref"] = "%s:%d" % (f, n)
+            model.add_history(e, 'replaces the hand-written line in %s: "%s"' % (f, model.short(raw.strip(), 120)))
+            hl = [h for h in instructions.lines_of(root, f) if h["line"] == n]
+            if hl and hl[0]["paths"] and not scope_paths:
+                e["scope"]["paths"] = hl[0]["paths"]
+            notes.append("rewrote %s:%d in place" % (f, n))
+
+        ledger["entries"].append(e)
+        store.save_ledger(root, ledger)
+        changed = render.render(root, ledger)
+        store.save_ledger(root, ledger)  # render may update placements
+        _clear_cue(root)
+    where = _where(e)
+    msg = "lore: recorded %s (%s) → %s. Applies: %s.%s" % (
+        e["id"],
+        e["kind"],
+        where,
+        model.applies_text(e),
+        (" " + "; ".join(notes) + ".") if notes else "",
+    )
+    if e.get("enforce"):
+        msg += " Enforced at level %s." % e["enforce"]["level"]
+    return Result(OK, msg, e)
+
+
+def _where(e: Dict[str, Any]) -> str:
+    k = model.placement_kind(e)
+    if k == "inplace":
+        return e["placement"]["file"] + " (in place)"
+    if k == "paths":
+        return ".claude/rules/lore/%s.md" % render.slug_for(tuple(sorted(model.scope_of(e)["paths"])))
+    if k in ("task", "moment"):
+        return ".claude/lore/LORE.md (lore shows it at the right moment)"
+    return "CLAUDE.md"
+
+
+def _clear_cue(root: str) -> None:
+    st = store.load_state(root)
+    cue = st.get("last_cue")
+    if cue and cue.get("pending"):
+        cue["pending"] = False
+        cue["recorded"] = True
+        store.save_state(root, st)
+
+
+def retire(root: str, entry_id: str, reason: str, by: str = "the user") -> Result:
+    with store.locked(root):
+        ledger = store.load_ledger(root)
+        e = store.find(ledger, entry_id)
+        if not e:
+            return Result(NOTFOUND, "lore: no note %s." % entry_id)
+        if not model.is_live(e):
+            return Result(OK, "lore: %s is already %s." % (e["id"], e["status"]))
+        e["status"], e["status_reason"] = "retired", reason or "retired by %s" % by
+        model.add_history(e, "ended: %s" % e["status_reason"])
+        render.render(root, ledger)
+        store.save_ledger(root, ledger)
+    return Result(OK, "lore: ended %s (%s). It no longer shows up; its history stays in .claude/lore/LORE.md." % (e["id"], e["status_reason"]), e)
+
+
+def update(root: str, entry_id: str, o: Dict[str, Any]) -> Result:
+    with store.locked(root):
+        ledger = store.load_ledger(root)
+        e = store.find(ledger, entry_id)
+        if not e:
+            return Result(NOTFOUND, "lore: no note %s." % entry_id)
+        changes = []
+        for f in ("text", "why", "who"):
+            v = o.get(f)
+            if v:
+                kinds = secrets.find(v, root)
+                if kinds:
+                    return Result(SECRET, "lore: refused: --%s looks like it contains %s." % (f, ", ".join(kinds)))
+                if f == "who":
+                    v = resolve_who(root, v)
+                changes.append("%s: %s → %s" % (f, model.short(e.get(f, ""), 60), model.short(v, 60)))
+                e[f] = model.clean_sentence(v)
+        if o.get("paths") is not None:
+            e["scope"]["paths"] = o["paths"]
+            changes.append("applies: %s" % model.applies_text(e))
+        if o.get("tasks") is not None:
+            e["scope"]["tasks"] = o["tasks"]
+        if o.get("until"):
+            try:
+                cs = [conditions.parse(u) for u in o["until"]]
+            except ValueError as err:
+                return Result(USAGE, "lore: --until %s" % err)
+            for c in cs:
+                conditions.snapshot(root, c)
+            e["until"] = cs
+            changes.append("until: %s" % model.until_text(e))
+        if "text" in o and o.get("text"):
+            e["anchors"] = anchors.extract(root, e["text"])
+        if e["status"] == "suspect":
+            e["status"], e["status_reason"] = "active", ""
+            changes.append("checked and confirmed")
+        model.add_history(e, "; ".join(changes) or "confirmed")
+        render.render(root, ledger)
+        store.save_ledger(root, ledger)
+    return Result(OK, "lore: updated %s (%s)." % (e["id"], "; ".join(changes) or "confirmed"), e)
+
+
+def move_line(root: str, ref: str, globs: List[str], why: str = "", who: str = "") -> Result:
+    try:
+        f, n = instructions.parse_ref(ref)
+        hl = [h for h in instructions.lines_of(root, f) if h["line"] == n]
+    except (ValueError, OSError):
+        hl = []
+    if not hl:
+        return Result(NOTFOUND, "lore: %s is not an instruction line." % ref)
+    h = hl[0]
+    blame = blame_line(root, f, n)
+    with store.locked(root):
+        ledger = store.load_ledger(root)
+        e = model.new_entry(
+            store.next_id(ledger),
+            h["text"],
+            why or "inferred: it only concerns %s, so it was moved out of %s to load only there" % (", ".join(globs), f),
+            who or blame.get("who") or resolve_who(root, ""),
+            kind="rule",
+            source_type="agents_md" if f.endswith("AGENTS.md") else "claude_md",
+            recorded_by="lore (moved)",
+        )
+        e["source"]["ref"] = ref
+        if blame.get("commit"):
+            e["source"]["commit"] = blame["commit"]
+        if blame.get("when"):
+            e["when"] = blame["when"]
+        e["scope"]["paths"] = globs
+        e["anchors"] = anchors.extract(root, h["text"])
+        model.add_history(e, "moved from %s to apply only to %s" % (ref, ", ".join(globs)))
+        instructions.replace_line(root, f, n, None, expect=h["text"])
+        ledger["entries"].append(e)
+        render.render(root, ledger)
+        store.save_ledger(root, ledger)
+    return Result(OK, "lore: moved %s into %s as %s; it now loads only for %s." % (ref, _where(e), e["id"], ", ".join(globs)), e)
+
+
+def blame_line(root: str, rel_file: str, n: int) -> Dict[str, str]:
+    out = paths.git(["blame", "-L", "%d,%d" % (n, n), "--porcelain", "--", rel_file], cwd=root) or ""
+    info: Dict[str, str] = {}
+    for line in out.splitlines():
+        if line.startswith("author ") and "not committed" not in line.lower():
+            info["who"] = line[7:].strip()
+        elif line.startswith("author-time "):
+            import datetime as _dt
+
+            info["when"] = _dt.datetime.fromtimestamp(int(line.split()[1]), _dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        elif re.match(r"^[0-9a-f]{40} ", line) and "commit" not in info:
+            sha = line.split()[0]
+            if not sha.startswith("0000000"):
+                info["commit"] = sha[:7]
+    return info
+
+
+# ---------------------------------------------------------------- refresh
+
+
+def audit_hash(root: str) -> str:
+    h = hashlib.sha1()
+    h.update((paths.git(["rev-parse", "HEAD"], cwd=root) or "").encode())
+    h.update((paths.git(["status", "--porcelain"], cwd=root) or "").encode())
+    for f in instructions.instruction_files(root):
+        h.update(f.encode())
+        h.update(store.read_text(os.path.join(root, f)).encode("utf-8", "ignore"))
+    return h.hexdigest()
+
+
+def _apply_fix_to_text(text: str, old: str, new: str) -> str:
+    if old in text:
+        return text.replace(old, new)
+    o2 = old.rstrip("/")
+    return text.replace(o2, new.rstrip("/")) if o2 and o2 in text else text
+
+
+def refresh(root: str, full: bool = True) -> Dict[str, List[Any]]:
+    """Check end conditions and anchors. Retires, repairs or flags notes; reports hand-written
+    lines that went stale or sit in the wrong place. Safe to call often."""
+    rep: Dict[str, List[Any]] = {"retired": [], "suspect": [], "repaired": [], "stale_lines": [], "wrong_folder": [], "adopted": []}
+    with store.locked(root):
+        ledger = store.load_ledger(root)
+        dirty = False
+        for e in ledger["entries"]:
+            if not model.is_live(e):
+                continue
+            for c in e.get("until") or []:
+                if c.get("kind") == "manual":
+                    continue
+                met, ev = conditions.evaluate(root, c)
+                if met:
+                    e["status"], e["status_reason"] = "retired", "ended: %s" % ev
+                    model.add_history(e, "ended automatically: %s" % ev)
+                    rep["retired"].append(e)
+                    dirty = True
+                    break
+                if met is None and e["status"] != "suspect":
+                    e["status"], e["status_reason"] = "suspect", ev
+                    model.add_history(e, "flagged: %s" % ev)
+                    rep["suspect"].append(e)
+                    dirty = True
+            if not model.is_live(e) or not full:
+                continue
+            broken = [a for a in e.get("anchors") or [] if not anchors.check(root, a)]
+            for a in broken:
+                fix = anchors.repair(root, a)
+                if fix:
+                    old_text = e["text"]
+                    e["text"] = _apply_fix_to_text(e["text"], fix["old"], fix["new"])
+                    a["value"] = a["value"].replace(fix["old"], fix["new"]) if fix["old"] in a["value"] else fix["new"]
+                    model.add_history(e, "updated `%s` → `%s` (%s); was: %s" % (fix["old"], fix["new"], fix["evidence"], model.short(old_text, 100)))
+                    rep["repaired"].append({"entry": e, "fix": fix})
+                    dirty = True
+                elif e["status"] != "suspect":
+                    e["status"] = "suspect"
+                    e["status_reason"] = "mentions `%s`, which no longer exists" % a["value"]
+                    model.add_history(e, "flagged: " + e["status_reason"])
+                    rep["suspect"].append(e)
+                    dirty = True
+            if e["status"] == "suspect" and not broken and "no longer exists" in (e.get("status_reason") or ""):
+                e["status"], e["status_reason"] = "active", ""
+                dirty = True
+        if full:
+            try:
+                from . import enforce
+
+                adopted = enforce.adopt_lines(root, ledger)
+                if adopted:
+                    rep["adopted"] = adopted
+                    dirty = True
+            except ImportError:
+                pass
+        if dirty:
+            render.render(root, ledger)
+            store.save_ledger(root, ledger)
+    if full:
+        rep["stale_lines"], rep["wrong_folder"] = audit_lines(root)
+    return rep
+
+
+def audit_lines(root: str) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    stale, wrong = [], []
+    for h in instructions.all_lines(root):
+        for a in _line_anchors(root, h["text"]):
+            if anchors.check(root, a):
+                continue
+            fix = anchors.repair(root, a)
+            if not fix and not _existed(root, a):
+                continue  # never existed: maybe a file the rule says to create
+            if not fix and a["kind"] == "script" and not _existed(root, a):
+                continue
+            item = {"ref": "%s:%d" % (h["file"], h["line"]), "text": h["text"], "anchor": a["value"], "fix": fix}
+            if fix:
+                new = _apply_fix_to_text(h["text"], fix["old"], fix["new"])
+                item["command"] = 'lore replace-line %s --text "%s" --why "%s" --expect "%s"' % (
+                    item["ref"],
+                    new.replace('"', "'"),
+                    fix["evidence"].replace('"', "'"),
+                    model.short(h["text"], 40).rstrip("…").replace('"', "'"),
+                )
+            stale.append(item)
+        if h["file"] in ("CLAUDE.md", "AGENTS.md") and not h["paths"]:
+            dirs = set()
+            for a in anchors.extract(root, h["text"]):
+                if a["kind"] == "path" and "/" in a["value"].strip("/") or (a["kind"] == "path" and os.path.isdir(os.path.join(root, a["value"]))):
+                    dirs.add(a["value"].strip("/").split("/")[0])
+            if len(dirs) == 1 and re.search(r"\b(?:in|inside|under|within)\s+`?%s" % re.escape(next(iter(dirs))), h["text"], re.I):
+                d = next(iter(dirs))
+                wrong.append({"ref": "%s:%d" % (h["file"], h["line"]), "text": h["text"], "dir": d, "command": "lore move-line %s:%d --paths '%s/**'" % (h["file"], h["line"], d)})
+    return stale, wrong
+
+
+KNOWN_EXT = set(
+    "py js ts tsx jsx mjs cjs json yaml yml toml md txt cfg ini sh bash zsh rb go rs java kt kts cs php sql html css scss "
+    "env lock xml gradle vue svelte swift c h cpp hpp proto graphql tf dockerfile mk csv".split()
+)
+
+
+def _existed(root: str, a: Dict[str, str]) -> bool:
+    """Did this anchor ever exist in git history? Only then is it fair to call it stale."""
+    k, v = a.get("kind"), a.get("value", "")
+    if k == "path":
+        return bool(paths.git(["log", "--all", "-1", "--format=%h", "--", v.rstrip("/")], cwd=root))
+    if k == "symbol":
+        f = v.partition("#")[0]
+        return bool(paths.git(["log", "--all", "-1", "--format=%h", "--", f], cwd=root))
+    if k == "script":
+        f, _, name = v.partition("#")
+        out = paths.git(["log", "--all", "-p", "-n", "30", "--format=", "--", f], cwd=root) or ""
+        return bool(re.search(r'"%s"\s*:|^[+-]?%s\s*:' % (re.escape(name), re.escape(name)), out, re.M))
+    return False
+
+
+def _line_anchors(root: str, text: str) -> List[Dict[str, str]]:
+    """Anchors a hand-written line claims, including ones that no longer exist (backticked paths)."""
+    out = []
+    for b in anchors.BACKTICK.findall(text):
+        b = b.strip()
+        if " " in b or b.startswith(("http", "-", "$")):
+            continue
+        if "#" in b and "/" in b:
+            out.append({"kind": "symbol", "value": b})
+        else:
+            ext = b.rsplit(".", 1)[-1].lower() if "." in b.split("/")[-1] else ""
+            if ("/" in b.strip("/") and (not ext or ext in KNOWN_EXT)) or ext in KNOWN_EXT:
+                if re.match(r"^[\w./-]+$", b) and not re.match(r"^\d", b):
+                    out.append({"kind": "path", "value": b[2:] if b.startswith("./") else b})
+    for m in anchors.SCRIPT_CMD.finditer(text):
+        npm, mk, jt = m.groups()
+        if npm and npm not in anchors.NPM_BUILTINS and os.path.exists(os.path.join(root, "package.json")):
+            out.append({"kind": "script", "value": "package.json#" + npm})
+        if mk and os.path.exists(os.path.join(root, "Makefile")):
+            out.append({"kind": "script", "value": "Makefile#" + mk})
+    return out
