@@ -19,7 +19,8 @@ ERR_LINE = re.compile(
 )
 FAIL_OUTPUT = re.compile(
     r"(?m)(^FAILED\b|^FAIL\b|\b\d+ (?:failed|failing|errors?)\b|^Traceback \(most recent call last\)|npm ERR!|\berror TS\d+|"
-    r"^E\s+\w+Error|BUILD FAILED|Compilation failed|^ERROR[: ]|Tests?:\s+\d+ failed)"
+    r"^E\s+\w+Error|BUILD FAILED|Compilation failed|^ERROR[: ]|Tests?:\s+\d+ failed|^# fail [1-9]|^not ok \d+|^ℹ fail [1-9]|"
+    r"^\s*✖ |^\s*\d+ (?:tests? )?failed)"
 )
 TESTISH = re.compile(r"(?i)\b(test|tests|spec|pytest|unittest|jest|vitest|mocha|build|compile|tsc|lint|check|make|cargo|go)\b")
 WINDOW = 15 * 60
@@ -123,7 +124,7 @@ def on_success(root: str, state: Dict[str, Any], session: str, cmd: str, output:
     if not seg:
         return None
     if output and TESTISH.search(seg) and FAIL_OUTPUT.search(output):
-        record_failure(root, state, session, cmd, "\n".join(l for l in output.splitlines() if FAIL_OUTPUT.search(l))[:400])
+        record_failure(root, state, session, cmd, output[-6000:])
         return None
     s = _sess(state, session)
     now = time.time()

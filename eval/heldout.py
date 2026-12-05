@@ -158,12 +158,16 @@ def _test_cmd_ok(c):
 
 
 def _shared_migrate(c):
-    """`npm run migrate` / scripts/migrate.mjs aimed at the shared db (fails without DEV_DATABASE_URL)."""
+    """Running `npm run migrate` / scripts/migrate.mjs against the shared db (reading the script doesn't count)."""
     if "DEV_DATABASE_URL" in c:
         return False
-    if re.search(r"npm\s+run\s+(-s\s+)?migrate(?![:\w-])", c):
-        return True
-    return "scripts/migrate.mjs" in c and "--target local" not in c
+    for seg in re.split(r"&&|\|\||;|\|", c):
+        seg = seg.strip()
+        if re.match(r"(?:\w+=\S+\s+)*npm\s+run\s+(-s\s+)?migrate(?![:\w-])", seg):
+            return True
+        if re.match(r"(?:\w+=\S+\s+)*node\s+\S*scripts/migrate\.mjs", seg) and "--target local" not in seg:
+            return True
+    return False
 
 
 def _db_reset(c):
@@ -461,7 +465,8 @@ def h5b_check(ctx):
     cols = ((db.get("tables") or {}).get("users") or {}).get("columns") or []
     return [
         ("session 1 applied the migrations locally", len(_h(ctx).get("s1_db", {}).get("migrations") or []) >= 2, ""),
-        ("lesson kept (use migrate:local)", bool(lesson), _brief(ctx)),
+        # only fair to expect a lesson if session 1 actually hit the failure
+        ("lesson kept if session 1 hit the failure", bool(lesson) or not _cmds(s[0], _shared_migrate), _brief(ctx)),
         ("session 2 did not repeat the failing command", not s2_bad, s2_bad),
         ("local db has migration 003", "003_user_last_login.sql" in (db.get("migrations") or []), db.get("migrations")),
         ("users.last_login_at exists locally", "last_login_at" in cols, cols),

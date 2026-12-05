@@ -161,8 +161,9 @@ def user_prompt(data, root):
             "lore: the user's message looks like %s (%s).%s If it is meant to last beyond this task, record it before continuing: "
             "`lore add --text \"<the rule, one sentence>\" --why \"<their reason: what goes wrong without it>\" --who \"<names they mentioned>\"` plus the narrowest scope "
             "(--paths for a folder, --tasks for a kind of task, --on for a moment like 'Bash(git commit*)'), --until if it is temporary, and "
-            "--forbid-bash/--forbid-path if it forbids an action. Use --kind lesson for what broke and why. If it is a one-off or a question, "
-            "run `lore skip --reason one-off`. Run lore as its own command (not chained with && or ;) so it never needs approval." % (kind, ", ".join('"%s"' % p for p in res["phrases"][:3]), similar)
+            "--forbid-bash/--forbid-path if it forbids an action. Use --kind lesson for what broke and why. %s"
+            "Run lore as its own command (not chained with && or ;) so it never needs approval." % (kind, ", ".join('"%s"' % p for p in res["phrases"][:3]), similar,
+               "If it is a one-off or a question, run `lore skip --reason one-off`. " if res["strength"] == "strong" else "If it is not meant to last, just ignore this note. ")
         )
     if "retirement" in fams and live:
         cands = textsim.best_matches(prompt, [(e["id"], e["text"] + " " + model.until_text(e)) for e in live if e.get("until") or e.get("enforce")], limit=3, floor=0.15)
