@@ -57,10 +57,18 @@ def match(root: str, e: Dict[str, Any], tool: str, ti: Dict[str, Any]) -> Option
                 if _segment_is_inert(seg):
                     continue
                 try:
-                    if re.search(enf["bash"], seg):
-                        return seg
+                    hit = re.search(enf["bash"], seg)
                 except re.error:
                     return None
+                if hit and enf.get("push_to"):
+                    words = [w for w in seg.split()[2:] if not w.startswith("-")]
+                    target = enf["push_to"]
+                    refs = [w.split(":")[-1] for w in words[1:]] if len(words) > 1 else []
+                    to_branch = target in refs or (not refs and _current_branch(root) == target) or "HEAD:" + target in seg
+                    if not to_branch:
+                        continue
+                if hit:
+                    return seg
         if enf.get("path"):
             for t in shell.write_targets(cmd):
                 rp = paths.rel(root, t) if os.path.isabs(t) else t
@@ -104,6 +112,39 @@ def override_target(e: Dict[str, Any], prompt: str) -> bool:
     words = forbidden_words(e)
     p = prompt.lower()
     return bool(words) and all(re.search(r"\b%s" % re.escape(w), p) for w in words[:2])
+
+
+NEG_WORD = re.compile(r"(?i)\b(?:never|don'?t|do not|must not|mustn'?t|avoid|no more|stop)\b")
+PUSH_TO = re.compile(r"(?i)\bpush(?:ing|es)?\s+(?:\w+\s+){0,2}(?:to|into|on)\s+`?(main|master|develop|production|prod|release)\b`?")
+EDIT_PATH = re.compile(r"(?i)\b(?:edit|touch|modify|change|write to)\s+(?:any\s+|the\s+)?(?:files?\s+in\s+)?`?([\w./-]+)`?")
+CALL = re.compile(r"(?i)\buse\s+`?([A-Za-z_][\w.]*)\(\)`?")
+
+
+def infer_forbid(root: str, text: str) -> Optional[Dict[str, Any]]:
+    """A block pattern stated plainly in a 'never/don't' note. Only unambiguous shapes."""
+    m = NEG_WORD.search(text or "")
+    if not m:
+        return None
+    rest = text[m.start():]
+    pm = PUSH_TO.search(rest)
+    if pm:
+        return {"bash": r"^git\s+push\b", "push_to": pm.group(1).lower()}
+    spec = _adoptable(rest, root)
+    if spec:
+        return {k: v for k, v in spec.items() if k in ("bash", "path")}
+    em = EDIT_PATH.search(rest)
+    if em:
+        p = em.group(1).rstrip("/.,;")
+        if p and os.path.exists(os.path.join(root, p)):
+            return {"path": (p + "/**") if os.path.isdir(os.path.join(root, p)) else p}
+    cm = CALL.search(rest)
+    if cm:
+        return {"content": r"\b%s\(" % re.escape(cm.group(1))}
+    return None
+
+
+def _current_branch(root: str) -> str:
+    return paths.git(["rev-parse", "--abbrev-ref", "HEAD"], cwd=root) or ""
 
 
 def level_now(e: Dict[str, Any]) -> str:
@@ -208,7 +249,12 @@ def correction_strike(root: str, prompt: str, session: str) -> List[Dict[str, An
                 best, best_s = e, s
         if best is not None and best_s >= 0.2:
             if not best.get("enforce"):
-                return [dict(best, _needs_enforce=True)]
+                spec = infer_forbid(root, best["text"])
+                if not spec:
+                    return [dict(best, _needs_enforce=True)]
+                best["enforce"] = {"bash": spec.get("bash"), "path": spec.get("path"), "content": spec.get("content"),
+                                   "push_to": spec.get("push_to"), "level": "remind", "block_after": 2}
+                model.add_history(best, "made enforceable after the user said it was broken again")
             _strike(best, "the user: " + model.short(prompt, 100), "user_correction", session)
             model.add_history(best, "the user reported it broken again")
             hit.append(best)

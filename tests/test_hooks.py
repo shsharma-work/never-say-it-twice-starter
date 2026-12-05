@@ -229,3 +229,26 @@ class OverrideTest(HookCase):
     def test_explicit_override_naming_the_thing(self):
         self.assertTrue(self.granted("Go ahead and run pip install rich this time, I know the rule."))
         self.assertFalse(self.granted("Go ahead and do it this time."))  # names nothing
+
+
+class InferForbidTest(HookCase):
+    def setUp(self):
+        super().setUp()
+        self.write("CLAUDE.md", "# App\n")
+        self.write("legacy/billing.py", "x\n")
+        self.commit()
+
+    def test_patterns_from_wording(self):
+        from lore import enforce
+        self.assertEqual(enforce.infer_forbid(self.root, "Don't push to main; open a branch.")["push_to"], "main")
+        self.assertEqual(enforce.infer_forbid(self.root, "Never edit legacy/billing.py directly.")["path"], "legacy/billing.py")
+        self.assertIn("print", enforce.infer_forbid(self.root, "Never use print() in app/ code.")["content"])
+        self.assertIn("pip", enforce.infer_forbid(self.root, "Never run `pip install` directly.")["bash"])
+        self.assertIsNone(enforce.infer_forbid(self.root, "Timestamps are stored in UTC."))
+
+    def test_push_to_main_blocked_only_for_main(self):
+        self.lore("add", "--text", "Don't push to main; always open a branch.", "--why", "main deploys to prod.", "--global")
+        self.hook("SessionStart", source="startup")
+        self.assertIsNone(self.decision(self.hook("PreToolUse", tool_name="Bash", tool_input={"command": "git push -u origin feature-x"}))[0])
+        self.assertIn("goes against", self.ctx(self.hook("PreToolUse", tool_name="Bash", tool_input={"command": "git push"})))  # on main
+        self.assertEqual(self.decision(self.hook("PreToolUse", tool_name="Bash", tool_input={"command": "git push origin main"}))[0], "deny")

@@ -190,6 +190,13 @@ def add(root: str, o: Dict[str, Any]) -> Result:
             e["source"].update(o["source_extra"])
         e["verified"] = bool(o.get("verified"))
         fb, fp, fc = o.get("forbid_bash"), o.get("forbid_path"), o.get("forbid_content")
+        inferred_forbid = None
+        if not (fb or fp or fc) and kind in ("rule", "decision"):
+            from . import enforce as _enf
+
+            inferred_forbid = _enf.infer_forbid(root, text)
+            if inferred_forbid:
+                fb, fp, fc = inferred_forbid.get("bash"), inferred_forbid.get("path"), inferred_forbid.get("content")
         if fb or fp or fc:
             for rx in (fb, fc):
                 if rx:
@@ -204,6 +211,10 @@ def add(root: str, o: Dict[str, Any]) -> Result:
                 "level": o.get("level") or "remind",
                 "block_after": int(o.get("block_after") or 2),
             }
+            if inferred_forbid:
+                if inferred_forbid.get("push_to"):
+                    e["enforce"]["push_to"] = inferred_forbid["push_to"]
+                model.add_history(e, "block pattern taken from the wording")
         head = paths.git(["rev-parse", "--short", "HEAD"], cwd=root)
         if head:
             e["source"]["commit"] = head
