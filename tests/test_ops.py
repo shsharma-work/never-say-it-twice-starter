@@ -137,3 +137,28 @@ class CheckBackedTest(RepoCase):
         self.write("app/b.py", "print('hi')\n")
         got = ops.run_checks(self.root, led)
         self.assertEqual(got[0]["where"], "app/b.py")
+
+
+class InferAndLineCheckTest(RepoCase):
+    def setUp(self):
+        super().setUp()
+        self.write("CLAUDE.md", "# App\n\n- Settings live in `config/settings.yaml`.\n- Use `requests` for HTTP calls.\n")
+        self.write("legacy/billing.py", "x\n")
+        self.commit("init")
+
+    def test_until_is_taken_from_the_words(self):
+        r = ops.add(self.root, {"text": "Don't modify legacy/billing.py until the billing-rewrite branch is merged.", "why": "Sam is rewriting it.", "paths": ["legacy/**"]})
+        self.assertEqual(r.entry["until"][0]["kind"], "branch_merged")
+        self.assertEqual(r.entry["until"][0]["arg"], "billing-rewrite")
+        r = ops.add(self.root, {"text": "Keep the v1 endpoints until we ship 2.0.", "why": "Mobile app.", "global_": True, "distinct": True})
+        self.assertEqual(r.entry["until"][0], {"kind": "version_gte", "arg": "2.0"})
+        r = ops.add(self.root, {"text": "Skip test_upload until Dec 20.", "why": "Flaky.", "global_": True, "distinct": True})
+        self.assertEqual(r.entry["until"][0]["kind"], "date")
+        self.assertTrue(r.entry["until"][0]["arg"].endswith("-12-20"))
+
+    def test_wrong_line_number_is_corrected(self):
+        r = ops.add(self.root, {"text": "Use `httpx` for HTTP calls, not `requests`.", "why": "We need async.", "replaces_line": "CLAUDE.md:3"})
+        self.assertEqual(r.code, 0, r.message)
+        cm = self.read("CLAUDE.md")
+        self.assertIn("config/settings.yaml", cm)  # the wrong line was not touched
+        self.assertNotIn("Use `requests` for HTTP calls.", cm)

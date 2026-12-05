@@ -45,6 +45,34 @@ def _mentioned_dirs(root: str, text: str) -> List[str]:
     return found
 
 
+MONTHS = {m: i + 1 for i, m in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split())}
+
+
+def infer_until(root: str, text: str) -> List[Dict[str, Any]]:
+    """End conditions stated plainly in the words ('until the X branch is merged', 'until we ship 2.0',
+    'until 2026-12-20' / 'until Dec 20'). Only unambiguous patterns."""
+    out: List[Dict[str, Any]] = []
+    t = text or ""
+    m = re.search(r"\buntil\s+(?:the\s+)?`?([\w./-]+)`?\s+(?:branch\s+)?(?:is\s+|gets\s+|has\s+been\s+|was\s+)?merged", t, re.I) or re.search(
+        r"\buntil\s+(?:the\s+)?branch\s+`?([\w./-]+)`?\s+(?:is\s+|gets\s+)?merged", t, re.I)
+    if m and m.group(1).lower() not in ("branch", "pr", "it", "this", "that", "rewrite", "redesign"):
+        out.append({"kind": "branch_merged", "arg": m.group(1)})
+    m = re.search(r"\buntil\s+(?:we\s+)?(?:ship|release|reach|hit|cut)\s+(?:version\s+)?v?(\d+\.\d+(?:\.\d+)?)", t, re.I)
+    if m:
+        out.append({"kind": "version_gte", "arg": m.group(1)})
+    m = re.search(r"\b(?:until|till|through|on)\s+(\d{4}-\d{2}-\d{2})\b", t)
+    if m:
+        out.append({"kind": "date", "arg": m.group(1)})
+    else:
+        m = re.search(r"\b(?:until|till|ends? on|on)\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})\b", t, re.I)
+        if m:
+            today = model.today()
+            mo, d = MONTHS[m.group(1).lower()[:3]], int(m.group(2))
+            y = today.year + (1 if (mo, d) < (today.month, today.day) else 0)
+            out.append({"kind": "date", "arg": "%04d-%02d-%02d" % (y, mo, d)})
+    return out
+
+
 def add(root: str, o: Dict[str, Any]) -> Result:
     """Record a note. o: text, why, who, kind, paths, tasks, on, until, anchor, forbid_*, level,
     block_after, quote, supersedes, replaces_line, distinct, global_, source_type, session, verified."""
@@ -76,6 +104,10 @@ def add(root: str, o: Dict[str, Any]) -> Result:
         until = [conditions.parse(u) for u in (o.get("until") or [])]
     except ValueError as e:
         return Result(USAGE, "lore: --until %s" % e)
+    inferred = False
+    if not until and kind != "lesson":
+        until = infer_until(root, text + " " + why)
+        inferred = bool(until)
     cue = _last_cue(root)
     quote = o.get("quote") or (cue.get("quote") if kind != "lesson" else "") or ""
     quote = secrets.mask(quote, root)
@@ -135,6 +167,8 @@ def add(root: str, o: Dict[str, Any]) -> Result:
         for c in until:
             conditions.snapshot(root, c)
         e["until"] = until
+        if inferred:
+            model.add_history(e, "end condition taken from the wording: %s" % model.until_text(e))
         anc = anchors.extract(root, text)
         for a in o.get("anchor") or []:
             k, _, v = a.partition(":")
@@ -194,6 +228,14 @@ def add(root: str, o: Dict[str, Any]) -> Result:
                 raw = store.read_text(os.path.join(root, f)).splitlines()[n - 1]
             except (ValueError, IndexError):
                 return Result(NOTFOUND, "lore: can't find line %s." % o["replaces_line"])
+            # Make sure the line really is the one this note replaces; line numbers drift.
+            if textsim.classify(text, raw)[0] == textsim.UNRELATED:
+                best = textsim.best_matches(text, [("%s:%d" % (h["file"], h["line"]), h["text"]) for h in instructions.lines_of(root, f)], limit=1, floor=0.45)
+                if not best:
+                    return Result(DECIDE, "lore: %s says \"%s\", which doesn't look like what this note replaces. Check the line number "
+                                          "(lore audit lists lines), or use --distinct." % (o["replaces_line"], model.short(raw.strip(), 80)))
+                f, n = instructions.parse_ref(best[0]["key"])
+                raw = store.read_text(os.path.join(root, f)).splitlines()[n - 1]
             e["placement"] = {"file": f, "text": raw}
             e["source"]["ref"] = "%s:%d" % (f, n)
             model.add_history(e, 'replaces the hand-written line in %s: "%s"' % (f, model.short(raw.strip(), 120)))
@@ -217,6 +259,8 @@ def add(root: str, o: Dict[str, Any]) -> Result:
     )
     if e.get("enforce"):
         msg += " Enforced at level %s." % e["enforce"]["level"]
+    if inferred:
+        msg += " Ends automatically when %s." % model.until_text(e)
     return Result(OK, msg, e)
 
 
