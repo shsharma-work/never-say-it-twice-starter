@@ -113,3 +113,23 @@ Everything above was written by the same person who wrote lore, so it can't show
 
 - **Notes recorded from the user's own words:** pass all three almost every time.
 - **Lines adopted from a project's CLAUDE.md:** "where from" and "where it applies" always pass (author and date come from `git blame`). "Why" fails when the line itself gives no reason. lore now asks Claude once per such line to infer one from the project, marked `inferred from …`. When nothing in the project explains it, Claude gives the common-practice reason, marked as such. The judge sometimes still marks these guesses down, which is the honest residue.
+
+## Interactive smoke test (real terminal UI)
+
+Every run above uses headless `claude -p`. `eval/interactive.py` instead drives the real interactive UI through `./try-plugin`, in a pseudo-terminal, the way a person would. It answers the folder-trust dialog, accepts any permission prompt, and types five sessions on the practice app:
+1. A decision said in passing.
+2. A task where the decision matters.
+3. Running the tests.
+4. Two dependency installs.
+5. Running the tests again.
+
+Result: **6/6 checks passed**:
+- the decision was kept with who and why, and the next session used it;
+- the tests ran the project way;
+- `pip install` never ran;
+- the last session's first test command was `./dev test`;
+- transcripts were saved for every session.
+
+lore's own commands caused **no permission prompts**. The only lore text a person saw was the one-time request to record reasons for CLAUDE.md rules that had none.
+
+Earlier attempts failed because of the driver itself, not lore: it chose "No" on the trust dialog, mistook the auto-mode footer for "busy", and inherited this Claude session's environment, which turns transcript saving off. Two checks were also too strict: one counted a note that mentions "pip install" as running it, and one counted reading files as a test attempt.
