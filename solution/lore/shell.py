@@ -26,11 +26,16 @@ def _tokens(cmd: str) -> List[str]:
         return cmd.replace("&&", " ; ").replace("||", " ; ").replace("|", " ; ").split()
 
 
-def _strip_wrappers(words: List[str]) -> List[str]:
+REDIR_NOISE = re.compile(r"\s\d?>&\d|\s\d?>\s*/dev/null|\s&>\s*/dev/null")
+
+
+def _strip_wrappers(words: List[str], keep_env: bool = False) -> List[str]:
     i = 0
+    env: List[str] = []
     while i < len(words):
         w = words[i]
         if ASSIGN.match(w):
+            env.append(w)
             i += 1
             continue
         base = w.rsplit("/", 1)[-1]
@@ -43,17 +48,19 @@ def _strip_wrappers(words: List[str]) -> List[str]:
                 i += 1
             continue
         break
-    return words[i:]
+    return (env + words[i:]) if keep_env else words[i:]
 
 
-def segments(cmd: str, depth: int = 0) -> List[str]:
-    """The simple commands inside cmd, each as one normalised string."""
+def segments(cmd: str, depth: int = 0, keep_env: bool = False) -> List[str]:
+    """The simple commands inside cmd, each as one normalised string.
+    keep_env=True keeps leading VAR=value assignments (they can be the whole difference)."""
     if not cmd or depth > 3:
         return []
+    cmd = REDIR_NOISE.sub(" ", cmd)
     out: List[str] = []
     if has_substitution(cmd):
         for m in SUBST.finditer(cmd):
-            out.extend(segments(m.group(1) or m.group(2) or "", depth + 1))
+            out.extend(segments(m.group(1) or m.group(2) or "", depth + 1, keep_env))
     cur: List[str] = []
     groups: List[List[str]] = []
     for t in _tokens(cmd):
@@ -66,17 +73,17 @@ def segments(cmd: str, depth: int = 0) -> List[str]:
     if cur:
         groups.append(cur)
     for g in groups:
-        g = _strip_wrappers([w for w in g if w not in ("(", ")", "{", "}")])
+        g = _strip_wrappers([w for w in g if w not in ("(", ")", "{", "}")], keep_env)
         if not g:
             continue
-        base = g[0].rsplit("/", 1)[-1]
+        base = next((w for w in g if not ASSIGN.match(w)), g[0]).rsplit("/", 1)[-1]
         if base in SHELLS and "-c" in g:
             k = g.index("-c")
             if k + 1 < len(g):
-                out.extend(segments(g[k + 1], depth + 1))
+                out.extend(segments(g[k + 1], depth + 1, keep_env))
                 continue
         if base == "eval" and len(g) > 1:
-            out.extend(segments(" ".join(g[1:]), depth + 1))
+            out.extend(segments(" ".join(g[1:]), depth + 1, keep_env))
             continue
         out.append(" ".join(g))
     return out

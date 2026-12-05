@@ -16,7 +16,7 @@ lore add --text "<the note, one sentence>" --why "<their reason>" --who "<names>
 ```
 
 - `--text`: one plain sentence a newcomer would understand. Keep names of files, commands and libraries in backticks.
-- `--why`: the reason the user gave, in their words. If they gave none and it isn't obvious, ask once. If it is obvious from context, write `inferred: …`.
+- `--why`: **why the rule exists**: what goes wrong without it. Use the reason the user gave, in their words. If they gave none, write the most likely consequence as `inferred: …`; ask only if you can't tell. "The user asked", "it's a rule" or the rule restated is not a reason (lore rejects those).
 - `--who`: the people named ("Priya", "Sam and the user"). Write "user" for the person you're talking to; lore fills in their name.
 - **Scope: pick the narrowest that fits.**
   - `--paths "legacy/**"`: only matters in a folder or file type. It shows up only when that code is touched.

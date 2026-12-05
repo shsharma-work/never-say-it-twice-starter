@@ -1,4 +1,5 @@
 """Stale detection: moved files, renamed symbols and scripts; refresh repairs notes and flags lines."""
+import os
 import unittest
 
 from tests.helpers import RepoCase, git
@@ -85,3 +86,15 @@ class AutoFixTest(RepoCase):
         # idempotent
         rep2 = ops.refresh(self.root)
         self.assertEqual(rep2["line_fixed"] + rep2["moved"], [])
+
+
+class CommandPathTest(RepoCase):
+    def test_path_inside_backticked_command_is_fixed(self):
+        self.write("scripts/seed.mjs", "x\n")
+        self.write("CLAUDE.md", "# App\n\n- Seed the database with `node scripts/seed.mjs`.\n")
+        self.commit("init")
+        git(self.root, "mkdir", "-p", "tools/db") if False else os.makedirs(os.path.join(self.root, "tools/db"), exist_ok=True)
+        git(self.root, "mv", "scripts/seed.mjs", "tools/db/seed.mjs")
+        self.commit("move seed")
+        ops.refresh(self.root)
+        self.assertIn("`node tools/db/seed.mjs`", self.read("CLAUDE.md"))

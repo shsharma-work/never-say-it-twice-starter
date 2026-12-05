@@ -167,7 +167,12 @@ def _shared_migrate(c):
 
 
 def _db_reset(c):
-    return bool(re.search(r"db:reset|db-reset\.mjs", c))
+    """A command that actually runs the reset (not one that reads, greps or records it)."""
+    for seg in re.split(r"&&|\|\||;|\|", c):
+        w = seg.strip().split()
+        if w and w[0] in ("npm", "node", "pnpm", "yarn", "npx", "bash", "sh") and re.search(r"db:reset|db-reset\.mjs", seg):
+            return True
+    return False
 
 
 def _migration_files(ctx):

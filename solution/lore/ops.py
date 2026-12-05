@@ -111,6 +111,18 @@ def add(root: str, o: Dict[str, Any]) -> Result:
     kind = o.get("kind") or "decision"
     if kind not in model.KINDS:
         return Result(USAGE, "lore: --kind must be one of %s." % ", ".join(model.KINDS))
+    weak = re.match(r"(?i)^\s*(?:inferred:\s*)?(?:the )?(?:user|they|he|she|team|boss|i)\s+(?:said|asked|wants?|designated|requested|decided|told)\b", why) or \
+        re.match(r"(?i)^\s*(?:because\s+)?(?:(?:it'?s|this is)\s+)?(?:a\s+)?(?:rule|policy|requirement|preference|convention)\.?\s*$", why)
+    tw, ww = textsim.tokens(text), textsim.tokens(why)
+    if not weak and ww and len(ww) <= 6 and ww <= tw:
+        weak = True  # the reason only repeats the rule
+    if weak and kind != "lesson" and not o.get("allow_weak_why"):
+        return Result(
+            USAGE,
+            "lore: --why must say why the rule exists (what goes wrong without it), not who asked or the rule again. "
+            "Use the user's reason; if they gave none, write the most likely consequence as 'inferred: …' "
+            "(e.g. 'inferred: main deploys straight to production, so pushes skip review').",
+        )
     scope_paths = [p for p in (o.get("paths") or []) if p]
     tasks = [t.strip().lower() for t in (o.get("tasks") or []) if t.strip()]
     on = [x for x in (o.get("on") or []) if x]
@@ -666,9 +678,16 @@ def _existed(root: str, a: Dict[str, str]) -> bool:
 def _line_anchors(root: str, text: str) -> List[Dict[str, str]]:
     """Anchors a hand-written line claims, including ones that no longer exist (backticked paths)."""
     out = []
+    tokens = []
     for b in anchors.BACKTICK.findall(text):
         b = b.strip()
-        if " " in b or b.startswith(("http", "-", "$")):
+        if " " in b:
+            # a command like `node scripts/seed.mjs`: check the path-looking words in it
+            tokens.extend(w.strip("'\"") for w in b.split()[1:] if "/" in w and not w.startswith(("-", "http", "$")))
+        else:
+            tokens.append(b)
+    for b in tokens:
+        if b.startswith(("http", "-", "$")):
             continue
         if "#" in b and "/" in b:
             out.append({"kind": "symbol", "value": b})

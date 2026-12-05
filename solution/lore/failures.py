@@ -29,22 +29,36 @@ PROGRAMS = {"npm", "pnpm", "yarn", "bun", "npx", "python", "python3", "node", "m
             "pipenv", "bundle", "rake", "dotnet", "mvn", "gradle", "./gradlew", "-m", "run", "exec", "x", "dlx"}
 
 
+REAL_ERR = re.compile(r"^\s*(?:\w*(?:Error|Exception)\b|error\b|Error\b|fatal\b|FAIL\b|npm ERR!|E\d{3,}|ERR!|\w+: (?:command )?not found|No such)", re.I)
+
+
 def signature(error: str, root: str = "") -> str:
     lines = [l.strip() for l in (error or "").splitlines() if l.strip()]
     lines = [l for l in lines if not re.match(r"^Exit code \d+$", l)]
-    pick = next((l for l in lines if ERR_LINE.search(l)), lines[0] if lines else "")
+    pick = next((l for l in lines if REAL_ERR.match(l)), None) or next((l for l in lines if ERR_LINE.search(l) and not re.search(r"[{};]\s*$|=>|\bthrow\b|\breturn\b", l)), lines[0] if lines else "")
     return model.short(secrets.mask(pick, root), 160)
 
 
+def _prog(seg: str) -> str:
+    for w in seg.split():
+        if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", w):
+            return w.rsplit("/", 1)[-1]
+    return ""
+
+
 def _main_segment(cmd: str) -> str:
-    segs = [s for s in shell.segments(cmd) if s.split() and s.split()[0].rsplit("/", 1)[-1] not in TRIVIAL]
-    return segs[-1] if segs else ""
+    """The one real command in cmd, with its VAR=value prefixes. Empty when there are several
+    (then we can't tell which one failed or worked, so we don't learn from it)."""
+    segs = [s for s in shell.segments(cmd, keep_env=True) if s.split() and _prog(s) not in TRIVIAL]
+    return segs[0] if len(segs) == 1 else ""
 
 
 def family(seg: str) -> set:
     out = set()
-    for w in seg.split():
-        if w.startswith("-") or "/" in w or w in PROGRAMS:
+    words = seg.split()
+    prog = _prog(seg)
+    for w in words:
+        if w.startswith("-") or "/" in w or w in PROGRAMS or w == prog or re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", w):
             continue
         base = w.split(":")[0].lower()
         base = FAMILY_ALIASES.get(base, base)
@@ -63,7 +77,11 @@ def pairs(fail_seg: str, ok_seg: str) -> bool:
     if _non_path(fail_seg) == _non_path(ok_seg):
         return False  # only file arguments differ
     ff, fo = family(fail_seg), family(ok_seg)
-    return bool(ff & fo) or textsim.jaccard(set(fail_seg.split()), set(ok_seg.split())) >= 0.4
+    if ff & fo:
+        return True
+    # Same command with environment added (API_ENV=test npm test) is a real lesson.
+    strip = lambda x: " ".join(w for w in x.split() if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", w))
+    return strip(fail_seg) == strip(ok_seg) and fail_seg != ok_seg
 
 
 def bad_regex(seg: str) -> str:
@@ -157,7 +175,7 @@ def _lesson(root: str, bad: str, good: str, sig: str, session: str) -> Optional[
 
 
 def known_bad(root: str, ledger: Dict[str, Any], cmd: str) -> Optional[Dict[str, Any]]:
-    for seg in shell.segments(cmd):
+    for seg in shell.segments(cmd, keep_env=True):
         for e in ledger["entries"]:
             les = e.get("lesson") or {}
             if model.is_live(e) and les.get("bad_rx"):

@@ -159,7 +159,7 @@ def user_prompt(data, root):
         kind = "a failure and its cause" if "failure" in fams and "correction" not in fams else "a lasting project decision or rule"
         out.append(
             "lore: the user's message looks like %s (%s).%s If it is meant to last beyond this task, record it before continuing: "
-            "`lore add --text \"<the rule, one sentence>\" --why \"<their reason>\" --who \"<names they mentioned>\"` plus the narrowest scope "
+            "`lore add --text \"<the rule, one sentence>\" --why \"<their reason: what goes wrong without it>\" --who \"<names they mentioned>\"` plus the narrowest scope "
             "(--paths for a folder, --tasks for a kind of task, --on for a moment like 'Bash(git commit*)'), --until if it is temporary, and "
             "--forbid-bash/--forbid-path if it forbids an action. Use --kind lesson for what broke and why. If it is a one-off or a question, "
             "run `lore skip --reason one-off`. Run lore as its own command (not chained with && or ;) so it never needs approval." % (kind, ", ".join('"%s"' % p for p in res["phrases"][:3]), similar)
