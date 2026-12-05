@@ -1,0 +1,9 @@
+{
+  "name": "widgets",
+  "version": "0.3.0",
+  "private": true,
+  "scripts": {
+    "test": "node -e \"console.error('Error: the full suite needs a database; run unit tests with npm run test:unit'); process.exit(1)\"",
+    "test:unit": "node --test test/"
+  }
+}

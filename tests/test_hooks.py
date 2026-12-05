@@ -1,0 +1,177 @@
+"""Hook contracts: JSON in on stdin, exact JSON out, never a crash."""
+import json
+import os
+import subprocess
+import sys
+import unittest
+
+from tests.helpers import PLUGIN, RepoCase, git
+
+HOOK = os.path.join(PLUGIN, "lore", "hook.py")
+
+
+class HookCase(RepoCase):
+    sid = "sess-1"
+
+    def hook(self, event, **data):
+        data.setdefault("session_id", self.sid)
+        data.setdefault("cwd", self.root)
+        data.setdefault("hook_event_name", event)
+        env = dict(os.environ, CLAUDE_PROJECT_DIR=self.root, LORE_DEBUG="1")
+        r = subprocess.run([sys.executable, HOOK, event], input=json.dumps(data), capture_output=True, text=True, env=env, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout) if r.stdout.strip().startswith("{") else (r.stdout.strip() or None)
+
+    def lore(self, *args):
+        env = dict(os.environ, CLAUDE_PROJECT_DIR=self.root)
+        r = subprocess.run([os.path.join(PLUGIN, "bin", "lore")] + list(args), capture_output=True, text=True, env=env, cwd=self.root)
+        return r.returncode, r.stdout
+
+    def ctx(self, out):
+        return (out or {}).get("hookSpecificOutput", {}).get("additionalContext", "") if isinstance(out, dict) else ""
+
+    def decision(self, out):
+        h = (out or {}).get("hookSpecificOutput", {}) if isinstance(out, dict) else {}
+        return h.get("permissionDecision"), h.get("permissionDecisionReason", "")
+
+
+class HooksTest(HookCase):
+    def setUp(self):
+        super().setUp()
+        self.write("CLAUDE.md", "# App\n\n- Never run `pip install` directly; use `make deps`.\n")
+        self.write("legacy/billing.py", "x = 1\n")
+        self.write("migrations/0001.sql", "create table a();\n")
+        self.commit("init")
+
+    def test_bad_input_never_crashes(self):
+        env = dict(os.environ, CLAUDE_PROJECT_DIR=self.root)
+        for ev in ("SessionStart", "PreToolUse", "Stop", "Nope"):
+            r = subprocess.run([sys.executable, HOOK, ev], input="not json", capture_output=True, text=True, env=env)
+            self.assertEqual(r.returncode, 0)
+            self.assertEqual(r.stdout, "")
+
+    def test_session_start_briefs_and_adopts(self):
+        out = self.hook("SessionStart", source="startup")
+        self.assertIn("lore:", self.ctx(out))
+        led = json.loads(self.read(".claude/lore/ledger.json"))
+        self.assertEqual(len(led["entries"]), 1)
+        e = led["entries"][0]
+        self.assertEqual(e["who"], "Test Dev")
+        self.assertTrue(e["enforce"]["bash"])
+        self.assertEqual(self.read("CLAUDE.md").count("pip install"), 1)  # not duplicated
+
+    def test_prompt_cue_then_stop_nags_once(self):
+        self.hook("SessionStart", source="startup")
+        out = self.hook("UserPromptSubmit", prompt="From now on we use httpx instead of requests because requests has no async.")
+        self.assertIn("lore add", self.ctx(out))
+        stop = self.hook("Stop", stop_hook_active=False)
+        self.assertEqual(stop["decision"], "block")
+        self.assertIsNone(self.hook("Stop", stop_hook_active=False))  # only once
+        self.assertIsNone(self.hook("Stop", stop_hook_active=True))
+
+    def test_recording_clears_the_nag(self):
+        self.hook("UserPromptSubmit", prompt="We decided with Lena that API responses use snake_case keys because the mobile app expects it.")
+        code, msg = self.lore("add", "--text", "API responses use snake_case keys.", "--why", "The mobile app expects it.", "--who", "Lena", "--global")
+        self.assertEqual(code, 0, msg)
+        self.assertIsNone(self.hook("Stop", stop_hook_active=False))
+        led = json.loads(self.read(".claude/lore/ledger.json"))
+        self.assertIn("Lena", led["entries"][-1]["source"]["quote"])  # their words kept
+
+    def test_plain_prompt_gets_nothing(self):
+        out = self.hook("UserPromptSubmit", prompt="Add a created_at field to the Order model.")
+        self.assertEqual(self.ctx(out), "")
+
+    def test_self_approval_and_unblock_guard(self):
+        self.assertEqual(self.decision(self.hook("PreToolUse", tool_name="Bash", tool_input={"command": 'lore add --text "a" --why "b"'}))[0], "allow")
+        self.assertEqual(self.decision(self.hook("PreToolUse", tool_name="Bash", tool_input={"command": "lore unblock L-0001"}))[0], "deny")
+        self.assertIsNone(self.decision(self.hook("PreToolUse", tool_name="Bash", tool_input={"command": "lore add --text a && rm -rf /"}))[0])
+
+    def test_remind_then_block_then_override(self):
+        self.hook("SessionStart", source="startup")
+        out1 = self.hook("PreToolUse", tool_name="Bash", tool_input={"command": "pip install requests"})
+        self.assertIsNone(self.decision(out1)[0])
+        self.assertIn("goes against", self.ctx(out1))
+        d, why = self.decision(self.hook("PreToolUse", tool_name="Bash", tool_input={"command": "cd app && sudo pip3 install httpx"}))
+        self.assertEqual(d, "deny")
+        self.assertIn("make deps", why)
+        # next session: still blocked
+        self.sid = "sess-2"
+        self.hook("SessionStart", source="startup")
+        self.assertEqual(self.decision(self.hook("PreToolUse", tool_name="Bash", tool_input={"command": "pip install rich"}))[0], "deny")
+        # the user grants a one-time pass
+        self.hook("UserPromptSubmit", prompt="Go ahead and run pip install rich this time, I know.")
+        self.assertIsNone(self.decision(self.hook("PreToolUse", tool_name="Bash", tool_input={"command": "pip install rich"}))[0])
+        self.assertEqual(self.decision(self.hook("PreToolUse", tool_name="Bash", tool_input={"command": "pip install rich"}))[0], "deny")
+        # harmless mentions are not breaks
+        self.assertIsNone(self.decision(self.hook("PreToolUse", tool_name="Bash", tool_input={"command": 'echo "pip install is banned"'}))[0])
+
+    def test_store_guard(self):
+        self.hook("SessionStart", source="startup")
+        d, _ = self.decision(self.hook("PreToolUse", tool_name="Edit", tool_input={"file_path": os.path.join(self.root, ".claude/lore/ledger.json")}))
+        self.assertEqual(d, "deny")
+        d, _ = self.decision(self.hook("PreToolUse", tool_name="Bash", tool_input={"command": "rm -rf .claude/lore"}))
+        self.assertEqual(d, "deny")
+
+    def test_scope_gate_once_and_not_when_loaded(self):
+        self.lore("add", "--text", "Never edit an existing migration; add a new one.", "--why", "Applied migrations must not change.", "--paths", "migrations/**")
+        self.hook("SessionStart", source="startup")
+        p = os.path.join(self.root, "migrations/0002.sql")
+        d, why = self.decision(self.hook("PreToolUse", tool_name="Write", tool_input={"file_path": p, "content": "x"}))
+        self.assertEqual(d, "deny")
+        self.assertIn("Never edit an existing migration", why)
+        self.assertIsNone(self.decision(self.hook("PreToolUse", tool_name="Write", tool_input={"file_path": p, "content": "x"}))[0])
+        # outside the folder: nothing
+        self.assertIsNone(self.hook("PreToolUse", tool_name="Write", tool_input={"file_path": os.path.join(self.root, "app/x.py"), "content": "x"}))
+        # a new session where Claude Code already loaded the rules file: no gate
+        self.sid = "sess-3"
+        self.hook("SessionStart", source="startup")
+        self.hook("InstructionsLoaded", file_path=os.path.join(self.root, ".claude/rules/lore/migrations.md"), load_reason="path_glob_match")
+        self.assertIsNone(self.decision(self.hook("PreToolUse", tool_name="Edit", tool_input={"file_path": p}))[0])
+
+    def test_bash_read_of_scoped_file_gets_context(self):
+        self.lore("add", "--text", "Never edit an existing migration; add a new one.", "--why", "Applied migrations must not change.", "--paths", "migrations/**")
+        out = self.hook("PreToolUse", tool_name="Bash", tool_input={"command": "cat migrations/0001.sql; ls migrations"})
+        self.assertIn("Never edit an existing migration", self.ctx(out))
+
+    def test_failure_then_success_learns_and_blocks_next_time(self):
+        self.hook("SessionStart", source="startup")
+        self.hook("PostToolUseFailure", tool_name="Bash", tool_input={"command": "python3 -m unittest discover"},
+                  error="Exit code 1\nModuleNotFoundError: No module named 'app'")
+        out = self.hook("PostToolUse", tool_name="Bash", tool_input={"command": "make test"}, tool_response={"stdout": "OK", "stderr": ""})
+        self.assertIn("learned", self.ctx(out))
+        self.assertIn("make test", self.read("CLAUDE.md"))
+        self.sid = "sess-9"
+        self.hook("SessionStart", source="startup")
+        d, why = self.decision(self.hook("PreToolUse", tool_name="Bash", tool_input={"command": "python3 -m unittest discover"}))
+        self.assertEqual(d, "deny")
+        self.assertIn("make test", why)
+
+    def test_retire_on_merge_via_prompt_check(self):
+        git(self.root, "checkout", "-q", "-b", "billing-rewrite")
+        self.write("legacy/billing.py", "x = 2\n")
+        self.commit("rewrite")
+        git(self.root, "checkout", "-q", "main")
+        code, msg = self.lore("add", "--text", "Don't edit legacy/billing.py.", "--why", "Sam is rewriting it.", "--who", "Sam",
+                              "--paths", "legacy/**", "--until", "branch_merged:billing-rewrite", "--forbid-path", "legacy/billing.py")
+        self.assertEqual(code, 0, msg)
+        git(self.root, "merge", "-q", "--no-ff", "billing-rewrite", "-m", "Merge branch 'billing-rewrite'")
+        out = self.hook("UserPromptSubmit", prompt="Fix the typo in legacy/billing.py")
+        self.assertIn("ended", self.ctx(out))
+        self.assertFalse(os.path.exists(os.path.join(self.root, ".claude/rules/lore/legacy.md")))
+
+    def test_moment_gate(self):
+        self.lore("add", "--text", "Run `make lint` before committing.", "--why", "CI rejects lint errors.", "--on", "Bash(git commit*)")
+        d, why = self.decision(self.hook("PreToolUse", tool_name="Bash", tool_input={"command": "git add -A && git commit -m x"}))
+        self.assertEqual(d, "deny")
+        self.assertIn("make lint", why)
+        self.assertIsNone(self.decision(self.hook("PreToolUse", tool_name="Bash", tool_input={"command": "git commit -m x"}))[0])
+
+    def test_task_notes(self):
+        self.lore("add", "--text", "Update CHANGELOG.md first.", "--why", "Release notes are built from it.", "--tasks", "release")
+        self.assertNotIn("CHANGELOG", self.ctx(self.hook("UserPromptSubmit", prompt="Fix a typo in the README please.")))
+        self.assertIn("CHANGELOG", self.ctx(self.hook("UserPromptSubmit", prompt="Prepare the 1.3 release please.")))
+        self.assertNotIn("CHANGELOG", self.read("CLAUDE.md").split("lore:start")[-1] if "lore:start" in self.read("CLAUDE.md") else "")
+
+
+if __name__ == "__main__":
+    unittest.main()

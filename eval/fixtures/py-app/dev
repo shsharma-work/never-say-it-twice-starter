@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Project tasks: ./dev test | ./dev deps | ./dev lint
+set -euo pipefail
+cd "$(dirname "$0")"
+case "${1:-}" in
+  test) SHOP_ENV=test PYTHONPATH=. python3 -m unittest discover -s tests ;;
+  deps) echo "installing pinned dependencies from requirements.lock (offline demo)" ;;
+  lint) python3 -m py_compile app/*.py legacy/*.py && echo "lint ok" ;;
+  *) echo "usage: ./dev test|deps|lint"; exit 2 ;;
+esac

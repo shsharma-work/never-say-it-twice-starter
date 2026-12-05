@@ -121,6 +121,8 @@ def _entry_md(e: Dict[str, Any]) -> List[str]:
         rows.append(("Replaced by", e["superseded_by"]))
     if e.get("placement"):
         rows.append(("Lives in", "%s (kept in place)" % e["placement"].get("file")))
+    if e.get("shadow_of"):
+        rows.append(("Lives in", "%s, as written there; lore watches and enforces it" % e["shadow_of"].get("file")))
     for k, v in rows:
         if v:
             out.append("- **%s:** %s" % (k, v))
@@ -157,7 +159,7 @@ def _lore_md(ledger: Dict[str, Any]) -> str:
     es = ledger["entries"]
     live = [e for e in es if model.is_live(e)]
     groups = [
-        ("Whole project", [e for e in live if model.placement_kind(e) in ("global", "inplace")]),
+        ("Whole project", [e for e in live if model.placement_kind(e) in ("global", "inplace", "shadow")]),
         ("Folders and files", [e for e in live if model.placement_kind(e) == "paths"]),
         ("Tasks", [e for e in live if model.placement_kind(e) == "task"]),
         ("Moments (before an action)", [e for e in live if model.placement_kind(e) == "moment"]),

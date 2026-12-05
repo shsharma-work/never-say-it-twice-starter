@@ -106,7 +106,10 @@ def scope_of(e: Dict[str, Any]) -> Dict[str, List[str]]:
 
 
 def placement_kind(e: Dict[str, Any]) -> str:
-    """Where an entry is rendered: global, paths, task, moment, or inplace."""
+    """Where an entry is rendered: global, paths, task, moment, inplace, or shadow (a hand-written
+    line lore only watches and enforces; it is not copied anywhere)."""
+    if e.get("shadow_of"):
+        return "shadow"
     if e.get("placement"):
         return "inplace"
     s = scope_of(e)

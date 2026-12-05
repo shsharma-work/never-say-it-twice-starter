@@ -1,0 +1,173 @@
+"""Learn from what went wrong: a command that failed, then a different one that worked.
+
+The pair becomes a verified lesson ("use S, not F, here; F fails with …"), shown in CLAUDE.md,
+and the failing form is stopped before it runs next time. Error text is masked for secrets and
+cut to one line; raw output is never stored.
+"""
+
+import re
+import time
+from typing import Any, Dict, List, Optional
+
+from . import model, ops, secrets, shell, store, textsim
+
+TRIVIAL = {"ls", "cd", "pwd", "cat", "head", "tail", "echo", "printf", "grep", "rg", "find", "which", "type", "wc", "sed", "awk",
+           "true", "false", "sleep", "clear", "env", "export", "source", ".", "lore", "less", "more", "file", "stat", "diff", "sort"}
+ERR_LINE = re.compile(
+    r"(?i)(error|not found|no such|missing|enoent|modulenotfound|importerror|cannot|can't|unknown|denied|refused|invalid|"
+    r"failed|failure|unrecognized|traceback|exception|fatal|command not found|no module named)"
+)
+FAIL_OUTPUT = re.compile(
+    r"(?m)(^FAILED\b|^FAIL\b|\b\d+ (?:failed|failing|errors?)\b|^Traceback \(most recent call last\)|npm ERR!|\berror TS\d+|"
+    r"^E\s+\w+Error|BUILD FAILED|Compilation failed|^ERROR[: ]|Tests?:\s+\d+ failed)"
+)
+TESTISH = re.compile(r"(?i)\b(test|tests|spec|pytest|unittest|jest|vitest|mocha|build|compile|tsc|lint|check|make|cargo|go)\b")
+WINDOW = 15 * 60
+FAMILY_ALIASES = {"unittest": "test", "pytest": "test", "jest": "test", "vitest": "test", "mocha": "test", "spec": "test",
+                  "tests": "test", "tsc": "build", "compile": "build", "eslint": "lint", "ruff": "lint", "flake8": "lint"}
+PROGRAMS = {"npm", "pnpm", "yarn", "bun", "npx", "python", "python3", "node", "make", "just", "cargo", "go", "uv", "poetry",
+            "pipenv", "bundle", "rake", "dotnet", "mvn", "gradle", "./gradlew", "-m", "run", "exec", "x", "dlx"}
+
+
+def signature(error: str, root: str = "") -> str:
+    lines = [l.strip() for l in (error or "").splitlines() if l.strip()]
+    lines = [l for l in lines if not re.match(r"^Exit code \d+$", l)]
+    pick = next((l for l in lines if ERR_LINE.search(l)), lines[0] if lines else "")
+    return model.short(secrets.mask(pick, root), 160)
+
+
+def _main_segment(cmd: str) -> str:
+    segs = [s for s in shell.segments(cmd) if s.split() and s.split()[0].rsplit("/", 1)[-1] not in TRIVIAL]
+    return segs[-1] if segs else ""
+
+
+def family(seg: str) -> set:
+    out = set()
+    for w in seg.split():
+        if w.startswith("-") or "/" in w or w in PROGRAMS:
+            continue
+        base = w.split(":")[0].lower()
+        base = FAMILY_ALIASES.get(base, base)
+        if re.match(r"^[a-z][\w.-]*$", base) and not re.search(r"\.(py|js|ts|rb|go|rs|json|ya?ml)$", base):
+            out.add(base)
+    return out
+
+
+def _non_path(seg: str) -> List[str]:
+    return [w for w in seg.split() if not ("/" in w or re.search(r"\.\w{1,4}$", w))]
+
+
+def pairs(fail_seg: str, ok_seg: str) -> bool:
+    if not fail_seg or not ok_seg or fail_seg == ok_seg:
+        return False
+    if _non_path(fail_seg) == _non_path(ok_seg):
+        return False  # only file arguments differ
+    ff, fo = family(fail_seg), family(ok_seg)
+    return bool(ff & fo) or textsim.jaccard(set(fail_seg.split()), set(ok_seg.split())) >= 0.4
+
+
+def bad_regex(seg: str) -> str:
+    words = seg.split()
+    return r"^(?:\S*/)?" + r"\s+".join(re.escape(w) for w in words) + r"(?:\s|$)"
+
+
+def _sess(state: Dict[str, Any], session: str) -> Dict[str, Any]:
+    from .scope import sess
+
+    s = sess(state, session)
+    s.setdefault("failures", [])
+    return s
+
+
+def record_failure(root: str, state: Dict[str, Any], session: str, cmd: str, error: str) -> Optional[str]:
+    seg = _main_segment(cmd)
+    if not seg:
+        return None
+    if secrets.find(seg, root):
+        return None  # never keep a command that carries a secret
+    sig = signature(error, root)
+    s = _sess(state, session)
+    s["failures"] = (s["failures"] + [{"seg": seg, "sig": sig, "ts": time.time()}])[-20:]
+    seen = state.setdefault("failure_sigs", {})
+    lst = seen.setdefault(sig, [])
+    if session not in lst:
+        lst.append(session)
+    seen[sig] = lst[-5:]
+    if len(seen) > 200:
+        for k in list(seen)[:-200]:
+            seen.pop(k, None)
+    return sig
+
+
+def on_success(root: str, state: Dict[str, Any], session: str, cmd: str, output: str = "") -> Optional[Dict[str, Any]]:
+    """A command succeeded. If it fixes a recent failure, record the lesson."""
+    seg = _main_segment(cmd)
+    if not seg:
+        return None
+    if output and TESTISH.search(seg) and FAIL_OUTPUT.search(output):
+        record_failure(root, state, session, cmd, "\n".join(l for l in output.splitlines() if FAIL_OUTPUT.search(l))[:400])
+        return None
+    s = _sess(state, session)
+    now = time.time()
+    for f in reversed(s["failures"]):
+        if now - f["ts"] > WINDOW or f.get("paired"):
+            continue
+        if pairs(f["seg"], seg):
+            f["paired"] = True
+            return _lesson(root, f["seg"], seg, f["sig"], session)
+    return None
+
+
+def _lesson(root: str, bad: str, good: str, sig: str, session: str) -> Optional[Dict[str, Any]]:
+    if secrets.find(bad + " " + good, root):
+        return None
+    with store.locked(root):
+        ledger = store.load_ledger(root)
+        for e in ledger["entries"]:
+            les = e.get("lesson") or {}
+            if model.is_live(e) and les.get("bad") == bad:
+                if les.get("good") == good:
+                    e["seen"] = int(e.get("seen", 1)) + 1
+                    model.add_history(e, "confirmed again in session %s" % session[:8])
+                    store.save_ledger(root, ledger)
+                    return None
+                e["status"], e["status_reason"] = "superseded", "a newer fix was found"
+    o = {
+        "text": "Use `%s` instead of `%s` in this project." % (good, bad),
+        "why": "`%s` fails here with: %s" % (bad, sig or "a non-zero exit"),
+        "who": "observed by lore",
+        "kind": "lesson",
+        "source_type": "failure",
+        "session": session,
+        "distinct": True,
+        "verified": True,
+        "recorded_by": "lore (failed command, then a working one)",
+        "source_extra": {"commands": ["failed: %s" % bad, "worked: %s" % good]},
+    }
+    r = ops.add(root, o)
+    if r.code != 0 or not r.entry:
+        return None
+    with store.locked(root):
+        ledger = store.load_ledger(root)
+        e = store.find(ledger, r.entry["id"])
+        e["lesson"] = {"bad": bad, "good": good, "bad_rx": bad_regex(bad)}
+        e["anchors"] = []
+        store.save_ledger(root, ledger)
+    return e
+
+
+def known_bad(root: str, ledger: Dict[str, Any], cmd: str) -> Optional[Dict[str, Any]]:
+    for seg in shell.segments(cmd):
+        for e in ledger["entries"]:
+            les = e.get("lesson") or {}
+            if model.is_live(e) and les.get("bad_rx"):
+                try:
+                    if re.search(les["bad_rx"], seg):
+                        return e
+                except re.error:
+                    continue
+    return None
+
+
+def recurring(state: Dict[str, Any], sig: str) -> bool:
+    return len((state.get("failure_sigs") or {}).get(sig, [])) >= 2

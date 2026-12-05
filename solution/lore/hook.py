@@ -1,0 +1,453 @@
+"""Hook entry point: python3 hook.py <EventName>  (JSON on stdin, JSON on stdout).
+
+Every handler fails open: any error is logged (LORE_DEBUG=1) and the hook exits 0 with no
+output, so a lore bug never stops Claude working. Text sent to Claude is short, factual,
+and starts with "lore:".
+"""
+
+import json
+import os
+import random
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from lore import cues, model, ops, paths, render, secrets, shell, store, textsim  # noqa: E402
+
+EDIT_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
+
+
+def emit_context(event: str, text: str) -> None:
+    if text:
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": text[:9000]}}))
+
+
+def emit_decision(event: str, decision: str, reason: str, context: str = "") -> None:
+    out = {"hookSpecificOutput": {"hookEventName": event, "permissionDecision": decision, "permissionDecisionReason": reason[:4000]}}
+    if context:
+        out["hookSpecificOutput"]["additionalContext"] = context[:4000]
+    print(json.dumps(out))
+
+
+def _root(data):
+    return paths.project_root(data.get("cwd") or os.getcwd())
+
+
+def _has_memory(root: str) -> bool:
+    return os.path.exists(paths.ledger_path(root))
+
+
+# ---------------------------------------------------------------- SessionStart
+
+def session_start(data, root):
+    sid = data.get("session_id", "")
+    source = data.get("source", "startup")
+    st = store.load_state(root)
+    # Fresh per-session state; keep the 5 most recent sessions.
+    ss = st.setdefault("sessions", {})
+    if source in ("startup", "clear") or sid not in ss:
+        ss[sid] = {"started": time.time(), "loaded": [], "shown": [], "gated": [], "moments": [], "failures": []}
+    for k in sorted(ss, key=lambda k: ss[k].get("started", 0))[:-5]:
+        ss.pop(k, None)
+    st["overrides"] = {}
+    if _has_memory(root) or _adoptable_project(root):
+        rep = ops.refresh(root, full=True)
+    else:
+        rep = {"retired": [], "suspect": [], "repaired": [], "stale_lines": [], "wrong_folder": [], "adopted": []}
+    store.save_state(root, st) if _has_memory(root) else None
+    ledger = store.load_ledger(root)
+    live = [e for e in ledger["entries"] if model.is_live(e)]
+    parts = []
+    if live or rep["stale_lines"] or rep["wrong_folder"]:
+        parts.append(
+            "lore: this project has a memory (%d live notes: decisions, rules and lessons with who, when and why). "
+            "Project-wide notes are in CLAUDE.md; folder notes load with their folder; the full record is .claude/lore/LORE.md."
+            % len(live)
+        )
+    else:
+        parts.append("lore: project memory is on and empty so far.")
+    for e in rep["retired"]:
+        parts.append("Ended since last time: %s \"%s\" (%s). It no longer applies." % (e["id"], model.short(e["text"], 90), e["status_reason"]))
+    for r in rep["repaired"]:
+        parts.append("Updated %s: `%s` is now `%s` (%s)." % (r["entry"]["id"], r["fix"]["old"], r["fix"]["new"], r["fix"]["evidence"]))
+    for e in [x for x in live if x.get("status") == "suspect"][:5]:
+        parts.append(
+            "Needs checking: %s \"%s\": %s. Ask the user, then run `lore update %s` (still true) or `lore retire %s --reason \"…\"`."
+            % (e["id"], model.short(e["text"], 80), e.get("status_reason"), e["id"], e["id"])
+        )
+    for s in rep["stale_lines"][:5]:
+        if s.get("command"):
+            parts.append("Stale instruction: %s mentions `%s`, which moved. Fix it in place: %s" % (s["ref"], s["anchor"], s["command"]))
+        else:
+            parts.append("Stale instruction: %s mentions `%s`, which no longer exists. Ask the user what replaced it." % (s["ref"], s["anchor"]))
+    for w in rep["wrong_folder"][:3]:
+        parts.append("Misplaced instruction: %s only concerns %s/; it loads in every session. Move it: %s" % (w["ref"], w["dir"], w["command"]))
+    blocked = [e for e in live if e.get("enforce") and _level(e) == "block"]
+    if blocked:
+        parts.append("Blocked by lore (broken before): " + "; ".join("%s %s" % (e["id"], model.short(e["text"], 60)) for e in blocked[:5]) + ".")
+    parts.append(
+        "When the user states a lasting decision, rule, owner, deadline or correction, record it with `lore add` "
+        "(the remember skill has the fields). Session %s." % random.randint(1000, 9999)
+    )
+    emit_context("SessionStart", "\n".join(parts))
+
+
+def _level(e):
+    from lore import enforce
+
+    return enforce.level_now(e)
+
+
+def _adoptable_project(root: str) -> bool:
+    from lore import enforce
+
+    for f in ("CLAUDE.md", "AGENTS.md"):
+        t = store.read_text(os.path.join(root, f))
+        for line in t.splitlines():
+            if enforce._adoptable(line, root):
+                return True
+    return False
+
+
+# ---------------------------------------------------------------- UserPromptSubmit
+
+def user_prompt(data, root):
+    from lore import enforce, scope
+
+    prompt = data.get("prompt") or ""
+    sid = data.get("session_id", "")
+    res = cues.detect(prompt)
+    st = store.load_state(root)
+    ledger = store.load_ledger(root)
+    live = [e for e in ledger["entries"] if model.is_live(e)]
+    out = []
+
+    # Quick end-condition check (git merges between prompts, dates).
+    if live and any(e.get("until") for e in live):
+        rep = ops.refresh(root, full=False)
+        for e in rep["retired"]:
+            out.append("lore: ended %s \"%s\" (%s); it no longer applies." % (e["id"], model.short(e["text"], 80), e["status_reason"]))
+        ledger = store.load_ledger(root)
+        live = [e for e in ledger["entries"] if model.is_live(e)]
+
+    fams = set(res.get("families") or [])
+    if res.get("strength"):
+        quote = secrets.mask(model.short(prompt, 400), root)
+        st["last_cue"] = {
+            "session": sid,
+            "quote": quote,
+            "strength": res["strength"],
+            "pending": True,
+            "nagged": False,
+            "ts": time.time(),
+            "ledger_mtime": _mtime(paths.ledger_path(root)),
+        }
+        cands = textsim.best_matches(prompt, [(e["id"], e["text"]) for e in live], limit=3, floor=0.25)
+        similar = (" Related notes already kept: " + "; ".join('%s "%s"' % (c["key"], model.short(c["text"], 70)) for c in cands) + ".") if cands else ""
+        kind = "a failure and its cause" if "failure" in fams and "correction" not in fams else "a lasting project decision or rule"
+        out.append(
+            "lore: the user's message looks like %s (%s).%s If it is meant to last beyond this task, record it before continuing: "
+            "`lore add --text \"<the rule, one sentence>\" --why \"<their reason>\" --who \"<names they mentioned>\"` plus the narrowest scope "
+            "(--paths for a folder, --tasks for a kind of task, --on for a moment like 'Bash(git commit*)'), --until if it is temporary, and "
+            "--forbid-bash/--forbid-path if it forbids an action. Use --kind lesson for what broke and why. If it is a one-off or a question, "
+            "run `lore skip --reason one-off`." % (kind, ", ".join('"%s"' % p for p in res["phrases"][:3]), similar)
+        )
+    if "retirement" in fams and live:
+        cands = textsim.best_matches(prompt, [(e["id"], e["text"] + " " + model.until_text(e)) for e in live if e.get("until") or e.get("enforce")], limit=3, floor=0.15)
+        if cands:
+            out.append(
+                "lore: the user may be saying a note has ended. Candidates: %s. If one has, run `lore retire <id> --reason \"<what the user said>\"`."
+                % "; ".join('%s "%s"' % (c["key"], model.short(c["text"], 70)) for c in cands)
+            )
+    if "correction" in fams:
+        hits = enforce.correction_strike(root, prompt, sid)
+        for e in hits:
+            if e.get("_needs_enforce"):
+                out.append(
+                    "lore: the user says %s \"%s\" was broken again. Make it enforceable: `lore update` can't add patterns, so run "
+                    "`lore add --supersedes %s` with the same text and --forbid-bash/--forbid-path, so lore blocks it next time."
+                    % (e["id"], model.short(e["text"], 70), e["id"])
+                )
+            else:
+                out.append("lore: counted another break of %s; at %d breaks lore blocks the action." % (e["id"], int(e["enforce"].get("block_after") or 2)))
+    if "override" in fams:
+        blocked = [e for e in live if e.get("enforce")]
+        cands = textsim.best_matches(prompt, [(e["id"], e["text"]) for e in blocked], limit=1, floor=0.2)
+        ids = [c["key"] for c in cands] + [e["id"] for e in blocked if e["id"] in prompt]
+        for i in set(ids):
+            st.setdefault("overrides", {})[i] = 1
+            out.append("lore: the user granted a one-time pass for %s; the rule itself stays." % i)
+    for e in scope.task_notes(ledger, st, sid, prompt):
+        out.append("lore: a project note for this kind of task: %s" % render.line_for(e)[2:])
+    store.save_state(root, st) if (_has_memory(root) or res.get("strength")) else None
+    emit_context("UserPromptSubmit", "\n".join(out))
+
+
+def _mtime(p):
+    try:
+        return os.path.getmtime(p)
+    except OSError:
+        return 0
+
+
+# ---------------------------------------------------------------- Stop
+
+def stop(data, root):
+    if data.get("stop_hook_active"):
+        return
+    st = store.load_state(root)
+    cue = st.get("last_cue") or {}
+    if not cue.get("pending") or cue.get("nagged") or cue.get("strength") != "strong":
+        return
+    if cue.get("session") and cue["session"] != data.get("session_id"):
+        return
+    if _mtime(paths.ledger_path(root)) > (cue.get("ledger_mtime") or 0):
+        return
+    cue["nagged"] = True
+    st["last_cue"] = cue
+    store.save_state(root, st)
+    print(
+        json.dumps(
+            {
+                "decision": "block",
+                "reason": "lore: the user's last message stated something lasting (\"%s\") and it is not recorded yet. "
+                "Record it with `lore add` (text, why, who, scope), or run `lore skip --reason one-off` if it was not meant to last."
+                % model.short(cue.get("quote", ""), 120),
+            }
+        )
+    )
+
+
+# ---------------------------------------------------------------- PreToolUse
+
+STORE_PATHS = (".claude/lore/", ".claude/rules/lore/")
+
+
+def _touches_store(root, tool, ti):
+    if tool in EDIT_TOOLS:
+        p = ti.get("file_path") or ti.get("notebook_path") or ""
+        rp = paths.rel(root, p) if os.path.isabs(p) else p
+        return rp.startswith(STORE_PATHS) and not rp.endswith("LORE.md")
+    if tool == "Bash":
+        for t in shell.write_targets(ti.get("command") or ""):
+            rp = paths.rel(root, t) if os.path.isabs(t) else t
+            if rp.startswith(STORE_PATHS) or ".claude/lore" in t:
+                return True
+    return False
+
+
+def pre_tool(data, root):
+    from lore import enforce, failures, scope
+
+    tool = data.get("tool_name") or ""
+    ti = data.get("tool_input") or {}
+    sid = data.get("session_id", "")
+    if tool == "Bash":
+        cmd = (ti.get("command") or "").strip()
+        bare = __import__("re").sub(r"\s*2>&1\s*\|\s*(?:head|tail)(?:\s+-n?\s*\d+|\s+-\d+)?\s*$", "", cmd)
+        if shell.is_single_simple(bare, "lore"):
+            words = cmd.split()
+            if len(words) > 1 and words[1] == "unblock":
+                emit_decision("PreToolUse", "deny", "lore: only the user can lift a block. Tell them which rule is blocking and let them decide.")
+                return
+            emit_decision("PreToolUse", "allow", "lore's own memory command")
+            return
+    if not _has_memory(root):
+        return
+    if _touches_store(root, tool, ti):
+        emit_decision(
+            "PreToolUse",
+            "deny",
+            "lore: .claude/lore/ and .claude/rules/lore/ are written only by the lore command, so the history stays true. "
+            "Use `lore update <id>`, `lore retire <id> --reason …` or `lore add --supersedes <id>` instead.",
+        )
+        return
+    ledger = store.load_ledger(root)
+    st = store.load_state(root)
+    ctx = []
+    if tool == "Bash":
+        les = failures.known_bad(root, ledger, ti.get("command") or "")
+        if les:
+            emit_decision(
+                "PreToolUse",
+                "deny",
+                "lore: in this project `%s` fails (%s). Lesson %s from %s: run `%s` instead."
+                % (les["lesson"]["bad"], model.short(les["why"], 140), les["id"], model.date_of(les), les["lesson"]["good"]),
+            )
+            return
+    deny, note = enforce.check_tool(root, tool, ti, sid, st)
+    if deny:
+        store.save_state(root, st)
+        emit_decision("PreToolUse", "deny", deny)
+        return
+    if note:
+        ctx.append(note)
+    ledger = store.load_ledger(root)
+    m = scope.moment_gate(root, ledger, st, sid, tool, ti)
+    if m:
+        store.save_state(root, st)
+        emit_decision("PreToolUse", "deny", m)
+        return
+    if tool in EDIT_TOOLS:
+        p = ti.get("file_path") or ti.get("notebook_path") or ""
+        rp = paths.rel(root, p) if os.path.isabs(p) else p
+        g = scope.gate_edit(root, ledger, st, sid, rp)
+        if g:
+            store.save_state(root, st)
+            emit_decision("PreToolUse", "deny", g)
+            return
+    elif tool == "Bash":
+        c = scope.bash_context(root, ledger, st, sid, ti.get("command") or "")
+        if c:
+            ctx.append(c)
+    store.save_state(root, st)
+    if ctx:
+        emit_context("PreToolUse", "\n".join(ctx))
+
+
+# ---------------------------------------------------------------- PostToolUse / failure
+
+GIT_STATE = ("merge", "pull", "checkout", "switch", "rebase", "reset", "tag", "cherry-pick", "revert", "commit")
+MOVES = ("mv", "rm", "git mv", "git rm")
+
+
+def post_tool(data, root):
+    from lore import failures
+
+    tool = data.get("tool_name") or ""
+    ti = data.get("tool_input") or {}
+    sid = data.get("session_id", "")
+    out = []
+    if tool == "Bash":
+        cmd = ti.get("command") or ""
+        resp = data.get("tool_response") or {}
+        output = ""
+        if isinstance(resp, dict):
+            output = "\n".join(str(resp.get(k) or "") for k in ("stdout", "stderr", "output"))
+        elif isinstance(resp, str):
+            output = resp
+        st = store.load_state(root)
+        les = failures.on_success(root, st, sid, cmd, output)
+        store.save_state(root, st)
+        if les:
+            out.append("lore: learned %s: %s Why: %s It is in CLAUDE.md for next time." % (les["id"], les["text"], les["why"]))
+        if not _has_memory(root):
+            emit_context("PostToolUse", "\n".join(out))
+            return
+        segs = shell.segments(cmd)
+        git_moved = any(s.startswith("git ") and len(s.split()) > 1 and s.split()[1] in GIT_STATE for s in segs)
+        files_moved = any(s.split()[0] in ("mv", "rm") or s.startswith(("git mv", "git rm")) for s in segs if s.split())
+        if git_moved or files_moved or "version" in cmd:
+            rep = ops.refresh(root, full=files_moved)
+            for e in rep["retired"]:
+                out.append("lore: ended %s \"%s\" (%s)." % (e["id"], model.short(e["text"], 80), e["status_reason"]))
+            for r in rep["repaired"]:
+                out.append("lore: updated %s: `%s` → `%s` (%s)." % (r["entry"]["id"], r["fix"]["old"], r["fix"]["new"], r["fix"]["evidence"]))
+            for s in rep["stale_lines"][:3]:
+                if s.get("command"):
+                    out.append("lore: %s now points at a moved file. Fix it in place: %s" % (s["ref"], s["command"]))
+    elif tool in EDIT_TOOLS and _has_memory(root):
+        p = ti.get("file_path") or ""
+        rp = paths.rel(root, p) if os.path.isabs(p) else p
+        if rp == "CLAUDE.md":
+            with store.locked(root):
+                ledger = store.load_ledger(root)
+                render.render(root, ledger)
+                store.save_ledger(root, ledger)
+        if os.path.basename(rp) in ("package.json", "Makefile", "justfile", "pyproject.toml"):
+            rep = ops.refresh(root, full=True)
+            for r in rep["repaired"]:
+                out.append("lore: updated %s: `%s` → `%s` (%s)." % (r["entry"]["id"], r["fix"]["old"], r["fix"]["new"], r["fix"]["evidence"]))
+    emit_context("PostToolUse", "\n".join(out))
+
+
+def post_tool_failure(data, root):
+    from lore import failures
+
+    if data.get("tool_name") != "Bash" or data.get("is_interrupt"):
+        return
+    cmd = (data.get("tool_input") or {}).get("command") or ""
+    st = store.load_state(root)
+    sig = failures.record_failure(root, st, data.get("session_id", ""), cmd, str(data.get("error") or ""))
+    if not sig:
+        return
+    store.save_state(root, st)
+    msgs = []
+    ledger = store.load_ledger(root)
+    les = failures.known_bad(root, ledger, cmd)
+    if les:
+        msgs.append("lore: known in this project: %s" % les["text"])
+    elif failures.recurring(st, sig):
+        msgs.append(
+            "lore: this same failure (\"%s\") happened in an earlier session too. Once you find the real cause, record it: "
+            "`lore add --kind lesson --text \"<what to do>\" --why \"<what fails and why>\"`." % model.short(sig, 100)
+        )
+    emit_context("PostToolUseFailure", "\n".join(msgs))
+
+
+# ---------------------------------------------------------------- others
+
+def instructions_loaded(data, root):
+    from lore import scope
+
+    fp = data.get("file_path") or ""
+    st = store.load_state(root)
+    scope.mark_loaded(st, data.get("session_id", ""), root, fp)
+    if _has_memory(root):
+        store.save_state(root, st)
+    store.debug(root, "loaded %s (%s) trigger=%s" % (paths.rel(root, fp), data.get("load_reason"), data.get("trigger_file_path")))
+
+
+def pre_compact(data, root):
+    if not _has_memory(root):
+        return
+    st = store.load_state(root)
+    ledger = store.load_ledger(root)
+    sid = data.get("session_id", "")
+    s = (st.get("sessions") or {}).get(sid, {})
+    shown = [e for e in ledger["entries"] if e["id"] in (s.get("shown") or []) and model.is_live(e)]
+    lines = ["lore: keep in the summary: project notes shown this session still apply:"]
+    lines += ["- " + render.line_for(e)[2:] for e in shown[:10]]
+    cue = st.get("last_cue") or {}
+    if cue.get("pending") and cue.get("session") == sid:
+        lines.append("- The user's message \"%s\" may still need recording with `lore add`." % model.short(cue.get("quote", ""), 100))
+    if len(lines) > 1:
+        print("\n".join(lines))
+
+
+HANDLERS = {
+    "SessionStart": session_start,
+    "UserPromptSubmit": user_prompt,
+    "Stop": stop,
+    "PreToolUse": pre_tool,
+    "PostToolUse": post_tool,
+    "PostToolUseFailure": post_tool_failure,
+    "InstructionsLoaded": instructions_loaded,
+    "PreCompact": pre_compact,
+}
+
+
+def main():
+    event = sys.argv[1] if len(sys.argv) > 1 else ""
+    root = ""
+    try:
+        data = json.load(sys.stdin)
+        root = _root(data)
+        h = HANDLERS.get(event)
+        if h:
+            t0 = time.time()
+            h(data, root)
+            store.debug(root, "%s took %.0f ms" % (event, (time.time() - t0) * 1000))
+    except Exception as e:  # fail open, always
+        try:
+            import traceback
+
+            store.debug(root or os.getcwd(), "ERROR in %s: %s\n%s" % (event, e, traceback.format_exc()))
+        except Exception:
+            pass
+    sys.exit(0)
+
+
+if __name__ == "__main__":
+    main()

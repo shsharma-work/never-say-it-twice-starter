@@ -1,0 +1,137 @@
+"""Split a shell command into the simple commands it really runs.
+
+`cd app && FOO=1 sudo pip install x | tee log` → ["cd app", "pip install x", "tee log"]
+Unwraps bash -c / sh -c / eval / env / sudo / timeout / nice / nohup / xargs / command / exec,
+and the contents of $( ) and backticks. Best effort and never raises.
+"""
+
+import re
+import shlex
+from typing import List, Tuple
+
+WRAPPERS = {"sudo", "env", "timeout", "nice", "nohup", "command", "exec", "time", "xargs", "doas", "stdbuf", "ionice"}
+SHELLS = {"bash", "sh", "zsh", "dash"}
+ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+SUBST = re.compile(r"\$\(([^()]*)\)|`([^`]*)`")
+OPS = {";", "&&", "||", "|", "&", "|&", ";;", "\n"}
+
+
+def _tokens(cmd: str) -> List[str]:
+    try:
+        lex = shlex.shlex(cmd, posix=True, punctuation_chars=";&|")
+        lex.whitespace_split = True
+        lex.commenters = ""
+        return list(lex)
+    except ValueError:
+        return cmd.replace("&&", " ; ").replace("||", " ; ").replace("|", " ; ").split()
+
+
+def _strip_wrappers(words: List[str]) -> List[str]:
+    i = 0
+    while i < len(words):
+        w = words[i]
+        if ASSIGN.match(w):
+            i += 1
+            continue
+        base = w.rsplit("/", 1)[-1]
+        if base in WRAPPERS:
+            i += 1
+            # skip wrapper options and their numeric args (timeout 30, nice -n 5, sudo -u x)
+            while i < len(words) and (words[i].startswith("-") or re.match(r"^\d+[smhd]?$", words[i])):
+                if words[i] in ("-u", "-g", "-n", "-s", "-k") and i + 1 < len(words):
+                    i += 1
+                i += 1
+            continue
+        break
+    return words[i:]
+
+
+def segments(cmd: str, depth: int = 0) -> List[str]:
+    """The simple commands inside cmd, each as one normalised string."""
+    if not cmd or depth > 3:
+        return []
+    out: List[str] = []
+    for m in SUBST.finditer(cmd):
+        out.extend(segments(m.group(1) or m.group(2) or "", depth + 1))
+    cur: List[str] = []
+    groups: List[List[str]] = []
+    for t in _tokens(cmd):
+        if t in OPS or set(t) <= set(";&|"):
+            if cur:
+                groups.append(cur)
+            cur = []
+        else:
+            cur.append(t)
+    if cur:
+        groups.append(cur)
+    for g in groups:
+        g = _strip_wrappers([w for w in g if w not in ("(", ")", "{", "}")])
+        if not g:
+            continue
+        base = g[0].rsplit("/", 1)[-1]
+        if base in SHELLS and "-c" in g:
+            k = g.index("-c")
+            if k + 1 < len(g):
+                out.extend(segments(g[k + 1], depth + 1))
+                continue
+        if base == "eval" and len(g) > 1:
+            out.extend(segments(" ".join(g[1:]), depth + 1))
+            continue
+        out.append(" ".join(g))
+    return out
+
+
+WRITE_CMDS = {"rm", "mv", "cp", "tee", "touch", "truncate", "dd", "ln", "chmod", "chown", "install", "rsync"}
+REDIRECT = re.compile(r"(?:^|\s)\d?>>?\s*([^\s;&|]+)")
+
+
+def write_targets(cmd: str) -> List[str]:
+    """Files a command may change: redirect targets, rm/mv/cp/tee/touch args, sed -i files."""
+    out: List[str] = []
+    for m in REDIRECT.finditer(cmd):
+        t = m.group(1)
+        if t not in ("/dev/null", "&1", "&2"):
+            out.append(t)
+    for seg in segments(cmd):
+        words = seg.split()
+        if not words:
+            continue
+        base = words[0].rsplit("/", 1)[-1]
+        args = [w for w in words[1:] if not w.startswith("-")]
+        if base in WRITE_CMDS:
+            out.extend(args)
+        elif base in ("sed", "perl") and any(w.startswith("-i") or w == "-pi" for w in words[1:]):
+            out.extend(a for a in args[1:])
+        elif base == "git" and len(words) > 1 and words[1] in ("mv", "rm", "checkout", "restore"):
+            out.extend(a for a in args[1:])
+    return out
+
+
+def read_targets(cmd: str) -> List[str]:
+    """Path-looking arguments of every segment (for scoped-rule lookups)."""
+    out: List[str] = []
+    for seg in segments(cmd):
+        for w in seg.split()[1:]:
+            if not w.startswith("-") and ("/" in w or "." in w) and not w.startswith(("http:", "https:")):
+                out.append(w.strip("'\""))
+    return out
+
+
+def is_single_simple(cmd: str, program: str) -> bool:
+    """True if cmd is exactly one call of `program` with no shell operators or substitutions."""
+    if not cmd or any(x in cmd for x in ("$(", "`", "\n")):
+        return False
+    try:
+        lex = shlex.shlex(cmd, posix=True, punctuation_chars=";&|<>()")
+        lex.whitespace_split = True
+        lex.commenters = ""
+        toks = list(lex)
+    except ValueError:
+        return False
+    if not toks or any(set(t) <= set(";&|<>()") for t in toks):
+        return False
+    return toks[0].rsplit("/", 1)[-1] == program
+
+
+def first_words(seg: str, n: int = 2) -> Tuple[str, ...]:
+    return tuple(seg.split()[:n])
