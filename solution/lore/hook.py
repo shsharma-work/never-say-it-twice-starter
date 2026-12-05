@@ -51,10 +51,10 @@ def session_start(data, root):
     for k in sorted(ss, key=lambda k: ss[k].get("started", 0))[:-5]:
         ss.pop(k, None)
     st["overrides"] = {}
-    if _has_memory(root) or _adoptable_project(root):
+    if _has_memory(root) or any(os.path.exists(os.path.join(root, f)) for f in ("CLAUDE.md", "AGENTS.md")):
         rep = ops.refresh(root, full=True)
     else:
-        rep = {"retired": [], "suspect": [], "repaired": [], "stale_lines": [], "wrong_folder": [], "adopted": []}
+        rep = {"retired": [], "suspect": [], "repaired": [], "stale_lines": [], "wrong_folder": [], "adopted": [], "check_failed": [], "line_fixed": [], "moved": []}
     store.save_state(root, st) if _has_memory(root) else None
     ledger = store.load_ledger(root)
     live = [e for e in ledger["entries"] if model.is_live(e)]
@@ -76,6 +76,10 @@ def session_start(data, root):
             "Needs checking: %s \"%s\": %s. Ask the user, then run `lore update %s` (still true) or `lore retire %s --reason \"…\"`."
             % (e["id"], model.short(e["text"], 80), e.get("status_reason"), e["id"], e["id"])
         )
+    for x in rep.get("line_fixed") or []:
+        parts.append("Fixed instruction %s: `%s` moved to `%s` (%s); the line now says so." % (x["ref"], x["fix"]["old"], x["fix"]["new"], x["fix"]["evidence"]))
+    for m in rep.get("moved") or []:
+        parts.append("Moved instruction %s (\"%s\") into the %s/ folder notes, so it loads only there (%s)." % (m["ref"], model.short(m["text"], 60), m["dir"], m["id"]))
     for s in rep["stale_lines"][:5]:
         if s.get("command"):
             parts.append("Stale instruction: %s mentions `%s`, which moved. Fix it in place: %s" % (s["ref"], s["anchor"], s["command"]))
@@ -83,6 +87,9 @@ def session_start(data, root):
             parts.append("Stale instruction: %s mentions `%s`, which no longer exists. Ask the user what replaced it." % (s["ref"], s["anchor"]))
     for w in rep["wrong_folder"][:3]:
         parts.append("Misplaced instruction: %s only concerns %s/; it loads in every session. Move it: %s" % (w["ref"], w["dir"], w["command"]))
+    for f in (rep.get("check_failed") or [])[:3]:
+        parts.append("Rule check failing: %s \"%s\" is broken in the code%s. Fix it when you are working there." % (
+            f["entry"]["id"], model.short(f["entry"]["text"], 70), (" (" + f["where"] + ")") if f["where"] else ""))
     blocked = [e for e in live if e.get("enforce") and _level(e) == "block"]
     if blocked:
         parts.append("Blocked by lore (broken before): " + "; ".join("%s %s" % (e["id"], model.short(e["text"], 60)) for e in blocked[:5]) + ".")
@@ -344,9 +351,10 @@ def post_tool(data, root):
                 out.append("lore: ended %s \"%s\" (%s)." % (e["id"], model.short(e["text"], 80), e["status_reason"]))
             for r in rep["repaired"]:
                 out.append("lore: updated %s: `%s` → `%s` (%s)." % (r["entry"]["id"], r["fix"]["old"], r["fix"]["new"], r["fix"]["evidence"]))
+            for x in rep.get("line_fixed") or []:
+                out.append("lore: updated %s: `%s` → `%s` (%s)." % (x["ref"], x["fix"]["old"], x["fix"]["new"], x["fix"]["evidence"]))
             for s in rep["stale_lines"][:3]:
-                if s.get("command"):
-                    out.append("lore: %s now points at a moved file. Fix it in place: %s" % (s["ref"], s["command"]))
+                out.append("lore: %s mentions `%s`, which no longer exists. Ask the user what replaced it." % (s["ref"], s["anchor"]))
     elif tool in EDIT_TOOLS and _has_memory(root):
         p = ti.get("file_path") or ""
         rp = paths.rel(root, p) if os.path.isabs(p) else p

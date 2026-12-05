@@ -112,3 +112,28 @@ class OpsTest(RepoCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UnusedTest(RepoCase):
+    def test_scoped_note_unused_for_30_days_is_reported(self):
+        import os
+        self.write("legacy/a.py", "x\n")
+        self.commit()
+        ops.add(self.root, {"text": "Keep legacy/a.py frozen.", "why": "Audit.", "paths": ["legacy/**"]})
+        led = store.load_ledger(self.root)
+        self.assertEqual(ops.unused(led), [])
+        os.environ["LORE_TODAY"] = "2099-01-01"
+        self.assertEqual(len(ops.unused(led)), 1)
+
+
+class CheckBackedTest(RepoCase):
+    def test_check_reports_where_rule_is_broken(self):
+        self.write("app/a.py", "x = 1\n")
+        self.commit()
+        r = ops.add(self.root, {"text": "Never use print() in app/ code.", "why": "Breaks JSON logs.", "paths": ["app/**"], "check": ["text_absent:print\\(@app/**"]})
+        self.assertEqual(r.code, 0, r.message)
+        led = store.load_ledger(self.root)
+        self.assertEqual(ops.run_checks(self.root, led), [])
+        self.write("app/b.py", "print('hi')\n")
+        got = ops.run_checks(self.root, led)
+        self.assertEqual(got[0]["where"], "app/b.py")

@@ -134,6 +134,7 @@ def check_tool(root: str, tool: str, ti: Dict[str, Any], session: str, state: Di
             what = match(root, e, tool, ti)
             if not what:
                 continue
+            e["last_relevant"] = model.now_iso()
             if overrides.get(e["id"], 0) > 0:
                 overrides[e["id"]] -= 1
                 model.add_history(e, "one-time pass used by the user's request: %s" % model.short(what, 80))

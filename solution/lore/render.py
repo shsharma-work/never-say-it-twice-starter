@@ -111,6 +111,8 @@ def _entry_md(e: Dict[str, Any]) -> List[str]:
         if enf.get("content"):
             what.append("code matching `%s`" % enf["content"])
         rows.append(("Enforced", "%s; level %s (blocks after %d breaks)" % (", ".join(what), enf.get("level"), enf.get("block_after", 2))))
+    if e.get("checks"):
+        rows.append(("Checked by", ", ".join("%s:%s" % (c["kind"], c["arg"]) for c in e["checks"])))
     if e.get("strikes"):
         rows.append(("Breaks", "; ".join("%s %s (%s)" % (s.get("when", "")[:16].replace("T", " "), model.short(s.get("what", ""), 60), s.get("how", "")) for s in e["strikes"])))
     if e.get("status_reason"):
@@ -186,6 +188,12 @@ def _lore_md(ledger: Dict[str, Any]) -> str:
         out += ["## " + title, ""]
         for e in group:
             out += _entry_md(e)
+    fixes = ledger.get("line_fixes") or []
+    if fixes:
+        out += ["## Hand-written lines lore kept up to date", ""]
+        for x in fixes:
+            out.append("- %s · %s: `%s` → `%s` (%s)" % (x["when"][:10], x["ref"], model.short(x["old"], 90), model.short(x["new"], 90), x["evidence"]))
+        out.append("")
     return "\n".join(out).rstrip("\n") + "\n"
 
 

@@ -30,6 +30,16 @@ BACKTICK = re.compile(r"`([^`]+)`")
 WORD = re.compile(r"[A-Za-z0-9_@./+#-]+")
 
 
+SYNONYMS = {
+    "annotation": "hint", "annotate": "hint", "typed": "type", "typing": "type",
+    "func": "function", "fn": "function", "method": "function",
+    "repo": "project", "codebase": "project", "test": "test", "spec": "test",
+    "deps": "dependency", "dependencie": "dependency", "package": "dependency", "lib": "library",
+    "db": "database", "postgresql": "postgres", "pg": "postgres", "js": "javascript", "ts": "typescript",
+    "forbid": "never", "prohibit": "never", "disallow": "never",
+}
+
+
 def stem(w: str) -> str:
     for suf in ("ing", "ies", "es", "ed", "s"):
         if len(w) > len(suf) + 3 and w.endswith(suf):
@@ -47,7 +57,8 @@ def tokens(text: str) -> Set[str]:
         w = _norm_word(raw)
         if not w or w in STOP or len(w) < 2:
             continue
-        out.add(stem(w))
+        st = stem(w)
+        out.add(SYNONYMS.get(st, SYNONYMS.get(w, st)))
     return out
 
 
@@ -81,7 +92,7 @@ def score(a: str, b: str) -> float:
     pb, nb = subjects(b)
     sa, sb = pa | na, pb | nb
     t = jaccard(ta, tb)
-    if sa or sb:
+    if sa and sb:
         return 0.6 * t + 0.4 * jaccard(sa, sb)
     return t
 

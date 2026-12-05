@@ -40,6 +40,15 @@ def _unseen(s: Dict[str, Any], notes: List[Dict[str, Any]]) -> List[Dict[str, An
     return [e for e in notes if rules_file_for(e) not in s["loaded"] and e["id"] not in s["shown"]]
 
 
+def touch(state: Dict[str, Any], ids: List[str]) -> None:
+    """Remember that these notes mattered just now (folded into the ledger at session start)."""
+    import time as _t
+
+    rel = state.setdefault("relevant", {})
+    for i in ids:
+        rel[i] = int(_t.time())
+
+
 def _fmt(notes: List[Dict[str, Any]]) -> str:
     return " ".join(render.line_for(e)[2:] for e in notes)
 
@@ -53,6 +62,7 @@ def gate_edit(root: str, ledger: Dict[str, Any], state: Dict[str, Any], session:
     for e in notes:
         s["shown"].append(e["id"])
     s["gated"].append(relpath)
+    touch(state, [e["id"] for e in notes])
     return (
         "lore: %s has project notes that apply to this change (shown once): %s "
         "Make sure the change follows them, then retry the same edit." % (relpath, _fmt(notes))
@@ -71,6 +81,7 @@ def bash_context(root: str, ledger: Dict[str, Any], state: Dict[str, Any], sessi
         return None
     for e in found:
         s["shown"].append(e["id"])
+    touch(state, [e["id"] for e in found])
     return "lore: project notes for the files this command touches: %s" % _fmt(found)
 
 
@@ -99,6 +110,7 @@ def task_notes(ledger: Dict[str, Any], state: Dict[str, Any], session: str, prom
                 out.append(e)
                 s["shown"].append(e["id"])
                 break
+    touch(state, [e["id"] for e in out])
     return out
 
 
@@ -130,4 +142,5 @@ def moment_gate(root: str, ledger: Dict[str, Any], state: Dict[str, Any], sessio
         return None
     for e in due:
         s["moments"].append(e["id"])
+    touch(state, [e["id"] for e in due])
     return "lore: before this step, the project asks for: %s Do that first, then retry (lore won't stop this again this session)." % _fmt(due)

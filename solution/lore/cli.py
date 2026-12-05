@@ -45,6 +45,7 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--global", dest="global_", action="store_true", help="applies to the whole project")
     a.add_argument("--until", action="append", default=[], help="end condition KIND:ARG (see lore help-until)")
     a.add_argument("--anchor", action="append", default=[], help="extra anchor KIND:VALUE (path, symbol, script)")
+    a.add_argument("--check", action="append", default=[], help="a code check that must hold, e.g. 'text_absent:print\\(@app/**'")
     a.add_argument("--forbid-bash", default="", help="regex for commands this rule forbids")
     a.add_argument("--forbid-path", default="", help="glob of files this rule forbids changing")
     a.add_argument("--forbid-content", default="", help="regex for code this rule forbids writing")
@@ -241,6 +242,12 @@ def _audit(root: str) -> int:
     for w in rep["wrong_folder"]:
         problems += 1
         print("place   %s only concerns %s/. Move it: %s" % (w["ref"], w["dir"], w["command"]))
+    for f in rep.get("check_failed") or []:
+        problems += 1
+        print("broken  %s %s: the check %s:%s fails%s." % (f["entry"]["id"], model.short(f["entry"]["text"], 60), f["check"]["kind"], f["check"]["arg"], (" in " + f["where"]) if f["where"] else ""))
+    for e in ops.unused(ledger):
+        problems += 1
+        print("unused  %s %s has not come up in %d days. If it no longer matters: lore retire %s --reason \"no longer relevant\"" % (e["id"], model.short(e["text"], 60), e["_age"], e["id"]))
     n = render.block_line_count(root)
     if n > render.BLOCK_BUDGET:
         problems += 1

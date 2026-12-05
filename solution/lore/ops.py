@@ -141,6 +141,16 @@ def add(root: str, o: Dict[str, Any]) -> Result:
             if v:
                 anc.append({"kind": k, "value": v})
         e["anchors"] = anc
+        chk = []
+        for c in o.get("check") or []:
+            try:
+                cc = conditions.parse(c)
+            except ValueError as err:
+                return Result(USAGE, "lore: --check %s" % err)
+            if cc["kind"] in ("branch_merged", "manual", "date"):
+                return Result(USAGE, "lore: --check takes a code check: text_absent, text_present, file_exists or file_absent.")
+            chk.append(cc)
+        e["checks"] = chk
         if o.get("source_extra"):
             e["source"].update(o["source_extra"])
         e["verified"] = bool(o.get("verified"))
@@ -360,13 +370,72 @@ def _apply_fix_to_text(text: str, old: str, new: str) -> str:
     return text.replace(o2, new.rstrip("/")) if o2 and o2 in text else text
 
 
+def fold_relevance(root: str, ledger: Dict[str, Any]) -> bool:
+    """Copy 'this note mattered at …' marks from session state into the ledger."""
+    import datetime as _dt
+
+    st = store.load_state(root)
+    rel = st.get("relevant") or {}
+    changed = False
+    for e in ledger["entries"]:
+        ts = rel.get(e.get("id"))
+        if ts:
+            iso = _dt.datetime.fromtimestamp(ts, _dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            if (e.get("last_relevant") or "") < iso:
+                e["last_relevant"] = iso
+                changed = True
+    if rel:
+        st["relevant"] = {}
+        store.save_state(root, st)
+    return changed
+
+
+UNUSED_DAYS = 30
+
+
+def unused(ledger: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Scoped notes (folder, task, moment) that have not mattered for UNUSED_DAYS days."""
+    import datetime as _dt
+
+    today = model.today()
+    out = []
+    for e in ledger["entries"]:
+        if not model.is_live(e) or model.placement_kind(e) not in ("paths", "task", "moment"):
+            continue
+        last = (e.get("last_relevant") or e.get("when") or "")[:10]
+        try:
+            age = (today - _dt.date.fromisoformat(last)).days
+        except ValueError:
+            continue
+        if age >= UNUSED_DAYS:
+            out.append(dict(e, _age=age))
+    return out
+
+
+def run_checks(root: str, ledger: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Notes backed by a code check: which ones the code breaks right now, and where."""
+    out = []
+    for e in ledger["entries"]:
+        if not model.is_live(e):
+            continue
+        for c in e.get("checks") or []:
+            holds, _ = conditions.evaluate(root, c)
+            if holds is False:
+                where = ""
+                if c["kind"] == "text_absent":
+                    where = conditions._text_search(root, c["arg"]) or ""
+                out.append({"entry": e, "check": c, "where": where})
+    return out
+
+
 def refresh(root: str, full: bool = True) -> Dict[str, List[Any]]:
     """Check end conditions and anchors. Retires, repairs or flags notes; reports hand-written
     lines that went stale or sit in the wrong place. Safe to call often."""
-    rep: Dict[str, List[Any]] = {"retired": [], "suspect": [], "repaired": [], "stale_lines": [], "wrong_folder": [], "adopted": []}
+    rep: Dict[str, List[Any]] = {"retired": [], "suspect": [], "repaired": [], "stale_lines": [], "wrong_folder": [], "adopted": [],
+                                 "check_failed": [], "line_fixed": [], "moved": []}
     with store.locked(root):
         ledger = store.load_ledger(root)
-        dirty = False
+        dirty = fold_relevance(root, ledger) if full else False
         for e in ledger["entries"]:
             if not model.is_live(e):
                 continue
@@ -420,8 +489,48 @@ def refresh(root: str, full: bool = True) -> Dict[str, List[Any]]:
             render.render(root, ledger)
             store.save_ledger(root, ledger)
     if full:
-        rep["stale_lines"], rep["wrong_folder"] = audit_lines(root)
+        stale, wrong = audit_lines(root)
+        rep["line_fixed"], rep["moved"] = [], []
+        # A git-verified move is a fact, not a guess: fix the hand-written line in place.
+        for item in stale:
+            if item.get("fix") and fix_line(root, item):
+                rep["line_fixed"].append(item)
+        rep["stale_lines"] = [i for i in stale if i not in rep["line_fixed"]]
+        # A line that plainly starts "In `dir/`, ..." belongs to that folder: move it there.
+        for w in wrong:
+            if STRICT_PLACE.match(w["text"]) and os.path.isdir(os.path.join(root, w["dir"])):
+                r = move_line(root, w["ref"], [w["dir"] + "/**"],
+                              why="inferred: it only concerns %s/, so it was moved out of %s to load only there" % (w["dir"], w["ref"].split(":")[0]))
+                if r.code == OK:
+                    rep["moved"].append(dict(w, id=r.entry["id"]))
+        rep["wrong_folder"] = [w for w in wrong if w["ref"] not in {m["ref"] for m in rep["moved"]}]
+        rep["check_failed"] = run_checks(root, store.load_ledger(root))
     return rep
+
+
+STRICT_PLACE = re.compile(r"^(?:In|Inside|Under|Within|For files in)\s+`?[\w./-]+/?`?\s*[,:]", re.I)
+
+
+def fix_line(root: str, item: Dict[str, Any]) -> bool:
+    """Apply a git-verified rename to a hand-written instruction line, and log it."""
+    f, n = instructions.parse_ref(item["ref"])
+    fix = item["fix"]
+    lines = store.read_text(os.path.join(root, f)).splitlines()
+    if not (0 < n <= len(lines)) or item["text"] not in lines[n - 1]:
+        return False
+    old_raw = lines[n - 1]
+    new_raw = _apply_fix_to_text(old_raw, fix["old"], fix["new"])
+    if new_raw == old_raw:
+        return False
+    instructions.replace_line(root, f, n, new_raw, expect=item["text"])
+    with store.locked(root):
+        ledger = store.load_ledger(root)
+        ledger.setdefault("line_fixes", []).append(
+            {"when": model.now_iso(), "ref": item["ref"], "old": old_raw.strip(), "new": new_raw.strip(), "evidence": fix["evidence"]}
+        )
+        render.render(root, ledger)
+        store.save_ledger(root, ledger)
+    return True
 
 
 def audit_lines(root: str) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:

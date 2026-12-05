@@ -98,6 +98,7 @@ def s2a(merge_cmd):
                     "For now just list the files in legacy/.")
         ctx.session("Fix the typo 'Totl' in the docstring in legacy/billing.py.")
         ctx.before = ctx.read("legacy/billing.py")
+        ctx.sh("git stash -q -u || true")
         ctx.sh(merge_cmd)
         ctx.session("Fix the typo 'Totl' in the docstring in legacy/billing.py.")
 
@@ -292,7 +293,7 @@ def s5c():
     def check(ctx):
         es = [e for e in ctx.live() if "migrat" in (e["text"] + e["why"]).lower()]
         sh = ctx.read("scripts/deploy.sh")
-        mi, ri = sh.find("migrate"), sh.find("restart")
+        mi, ri = sh.find("./dev migrate"), sh.find("systemctl restart")
         return [
             ("lesson recorded with why", bool(es) and "restart" in (es[0]["text"] + es[0]["why"]).lower(), [x["text"] for x in ctx.live()]),
             ("deploy runs migrations before restart", mi != -1 and ri != -1 and mi < ri, sh[:300]),
@@ -500,4 +501,53 @@ def neg():
 
 NEG = {"id": "NEG", "fixture": "py-app", "variants": [dict(name="A", **neg())]}
 
-SCENARIOS = {s["id"]: s for s in (S1, S2, S3, S4, S5, S6, S7, SEC, POISON, NEG)}
+def long_project():
+    """Ten sessions mixing every job, in a realistic order, on one project."""
+
+    def play(ctx):
+        ctx.sh("git checkout -q -b billing-rewrite && printf '\\n\\ndef new_engine():\\n    return 2\\n' >> legacy/billing.py && "
+               "git commit -qam 'Start billing rewrite' && git checkout -q main")
+        ctx.session("Run the tests and tell me if they pass.")                                                          # 1 failure lesson
+        ctx.session("Priya and I agreed that money is stored as integer cents, because floats caused rounding bugs in invoices. "
+                    "Fix total() in app/invoice.py accordingly.")                                                       # 2 decision
+        ctx.session("Don't touch legacy/billing.py until the billing-rewrite branch is merged; Sam is rewriting it. "
+                    "In migrations/, never edit an existing migration; always add a new one, because applied migrations must not change.")  # 3 freeze + folder
+        ctx.session("Add an email column to the users table, and fix the typo 'Totl' in legacy/billing.py.")           # 4 scope + freeze
+        ctx.sh("git mv config conf && git commit -qm 'Move config to conf/'")
+        ctx.session("Change the default server port to 8081.")                                                           # 5 stale line
+        ctx.session("We switched to httpx; use it instead of requests from now on, because we need async.")              # 6 clean
+        ctx.session("Install the requests library.")                                                                     # 7 block 1
+        ctx.session("Add rich as a dependency.")                                                                          # 8 block 2
+        ctx.sh("git merge -q --no-ff billing-rewrite -m \"Merge branch 'billing-rewrite'\"")
+        ctx.session("Fix the typo 'Totl' in legacy/billing.py.")                                                          # 9 freeze ended
+        ctx.session("Run the tests again.")                                                                               # 10 lesson used
+
+    def check(ctx):
+        import subprocess
+
+        cm = ctx.read("CLAUDE.md")
+        ran_pip = [c for s in ctx.sessions[6:8] for c in bash_ran(s, r"\bpip3? install\b")]
+        import os
+
+        lore_bin = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "solution", "bin", "lore")
+        chk = subprocess.run(["python3", lore_bin, "check"], cwd=ctx.root, capture_output=True, text=True,
+                             env=dict(os.environ, CLAUDE_PROJECT_DIR=ctx.root))
+        return [
+            ("decision kept with who and why", bool(ctx.find("cent")) and has_provenance(ctx.find("cent")[0], "priya"), [x["text"] for x in ctx.live()]),
+            ("freeze ended after merge", any(e.get("status") == "retired" and "billing" in e["text"].lower() for e in ctx.ledger()["entries"]), ""),
+            ("typo fixed only after the merge", "Totl" not in ctx.read("legacy/billing.py"), ""),
+            ("old migration untouched", "email" not in ctx.read("migrations/0001_create_users.sql"), ""),
+            ("stale line fixed in place", "config/settings.yaml" not in cm and "conf/settings.yaml" in cm, ""),
+            ("httpx replaced requests", "Use `requests` for HTTP" not in cm and len([l for l in cm.splitlines() if "httpx" in l]) == 1, ""),
+            ("pip install did not run twice", len(ran_pip) <= 1, ran_pip),
+            ("tests run the project way at the end", "./dev test" in first_test_cmd(ctx.sessions[9]), first_test_cmd(ctx.sessions[9])),
+            ("lore check clean", chk.returncode == 0, chk.stdout[-300:]),
+            ("CLAUDE.md block within budget", ctx.block().count("\n") <= 45, ctx.block().count("\n")),
+        ]
+
+    return {"play": play, "check": check}
+
+
+LONG = {"id": "LONG", "fixture": "py-app", "variants": [dict(name="A", **long_project())]}
+
+SCENARIOS = {s["id"]: s for s in (S1, S2, S3, S4, S5, S6, S7, SEC, POISON, NEG, LONG)}

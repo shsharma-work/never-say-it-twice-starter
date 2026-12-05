@@ -117,9 +117,31 @@ def read_targets(cmd: str) -> List[str]:
     return out
 
 
+def has_substitution(cmd: str) -> bool:
+    """True if cmd runs a $( ) or `…` substitution. Backticks escaped (\\`) or inside single quotes are text."""
+    single = double = False
+    i = 0
+    while i < len(cmd):
+        c = cmd[i]
+        if single:
+            if c == "'":
+                single = False
+        elif c == "\\":
+            i += 2
+            continue
+        elif c == "'" and not double:
+            single = True
+        elif c == '"':
+            double = not double
+        elif c == "`" or (c == "$" and cmd[i + 1 : i + 2] in ("(", "{")):
+            return True
+        i += 1
+    return False
+
+
 def is_single_simple(cmd: str, program: str) -> bool:
     """True if cmd is exactly one call of `program` with no shell operators or substitutions."""
-    if not cmd or any(x in cmd for x in ("$(", "`", "\n")):
+    if not cmd or "\n" in cmd or has_substitution(cmd):
         return False
     try:
         lex = shlex.shlex(cmd, posix=True, punctuation_chars=";&|<>()")

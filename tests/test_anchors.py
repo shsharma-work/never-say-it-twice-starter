@@ -62,3 +62,26 @@ class AnchorsTest(RepoCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AutoFixTest(RepoCase):
+    def test_refresh_fixes_moved_path_and_moves_folder_line(self):
+        self.write("config/settings.yaml", "port: 8080\n")
+        self.write("migrations/0001.sql", "x\n")
+        self.write("CLAUDE.md", "# App\n\n- Settings live in `config/settings.yaml`.\n- In `migrations/`, use snake_case table names.\n- Create `docs/new.md` for pages.\n")
+        self.commit("init")
+        git(self.root, "mv", "config", "conf")
+        self.commit("move")
+        rep = ops.refresh(self.root)
+        cm = self.read("CLAUDE.md")
+        self.assertIn("`conf/settings.yaml`", cm)
+        self.assertNotIn("config/settings.yaml", cm)
+        self.assertNotIn("snake_case", cm)
+        self.assertIn("snake_case", self.read(".claude/rules/lore/migrations.md"))
+        self.assertIn("docs/new.md", cm)  # never existed: left alone
+        self.assertEqual(len(rep["line_fixed"]), 1)
+        self.assertEqual(len(rep["moved"]), 1)
+        self.assertIn("kept up to date", self.read(".claude/lore/LORE.md"))
+        # idempotent
+        rep2 = ops.refresh(self.root)
+        self.assertEqual(rep2["line_fixed"] + rep2["moved"], [])

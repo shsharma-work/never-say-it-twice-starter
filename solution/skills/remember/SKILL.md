@@ -27,6 +27,7 @@ lore add --text "<the note, one sentence>" --why "<their reason>" --who "<names>
   - `--forbid-path GLOB` blocks changing those files: `"legacy/billing.py"`, `"migrations/0001_*.sql"`.
   - `--forbid-content REGEX` blocks writing that code (inside `--paths`): `"\bprint\("`, `"console\.log\("`.
   - Breaking it once gets a reminder; after that it is blocked. Add `--level block` only if the user says it must never happen at all.
+- `--check`: when the rule can be verified in the code, add a check and lore reports where the code breaks it, e.g. `--check 'text_absent:print\(@app/**'` or `--check 'file_absent:legacy/old_api.py'`.
 - `--kind`: `decision` (default), `rule`, `lesson` (what broke and how to avoid it), `fact`.
 
 ## What lore answers

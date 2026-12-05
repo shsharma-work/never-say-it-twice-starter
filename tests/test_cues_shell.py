@@ -67,6 +67,10 @@ class ShellTest(unittest.TestCase):
         self.assertFalse(shell.is_single_simple("lore add --text a && rm -rf x", "lore"))
         self.assertFalse(shell.is_single_simple("lore add --text $(cat x)", "lore"))
         self.assertFalse(shell.is_single_simple("lore list > out.txt", "lore"))
+        self.assertTrue(shell.is_single_simple('lore add --text "Use \\`httpx\\` not \\`requests\\`." --why "async"', "lore"))
+        self.assertTrue(shell.is_single_simple("lore add --text 'Use `httpx`.' --why x", "lore"))
+        self.assertFalse(shell.is_single_simple('lore add --text "`whoami`" --why x', "lore"))
+        self.assertFalse(shell.is_single_simple('lore add --text "${HOME}" --why x', "lore"))
 
 
 if __name__ == "__main__":

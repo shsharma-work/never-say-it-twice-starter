@@ -1,116 +1,139 @@
-# Never say it twice – build a Claude Code plugin that gives Claude a project memory
+# lore: project memory for Claude Code
 
-Everything you need to build and submit: the spec, the folder your plugin goes in and one command to run it. Questions go to the [#hackathon-2026](https://proxify.slack.com/archives/C0CM2646JDD) channel in the network Slack.
+Every Claude Code session starts from zero. You agree something in passing, explain why a habit exists, or say "leave billing alone until Sam's branch is merged", and the next session knows none of it. Pasting every remark into `CLAUDE.md` doesn't fix it: one-day remarks become permanent orders, lines go stale when the code moves, and a rule sits in a file Claude never opens at the moment it matters.
 
-## The problem
+**lore** is a Claude Code plugin that learns a project while you work, notices when something stops being true, and brings back the right thing at the moment it matters. It keeps one notebook per project. Every note says **what** was agreed, **why**, **who** said it, **when**, **where it applies** and **when it ends**.
 
-Every Claude Code session starts from zero. You agree something in passing, explain why a habit exists, say "leave that page alone until the redesign is merged", and the next session knows none of it. Pasting every remark into `CLAUDE.md` doesn't fix it: one-day remarks become permanent orders, lines go stale when the code moves, and a rule sits in a file Claude never opens at the moment it matters.
+| Job | What lore does |
+|---|---|
+| **Remember what was agreed, and why** | Spots decisions in your messages ("from now on…", "we went with…", "until…", "because…", "Omar's call"). Claude records each one with `lore add`, including who, why and your exact words. If a decision slipped through, lore reminds Claude once before it finishes. |
+| **Know when a rule stops applying** | Notes can end on their own: when a branch is merged (merge, fast-forward, **squash or rebase**), a date passes, a tag or version ships, or a file or text appears or disappears. When a note or a hand-written CLAUDE.md line points at a file, function or script that **moved**, lore finds where it went in git and fixes the line in place. If it was deleted, lore flags it. |
+| **Apply a rule only where it belongs** | Folder notes go to `.claude/rules/lore/*.md` with `paths:` frontmatter, so they load only there. lore also covers two gaps we measured: rules arriving after a Write, and folders read through compound shell commands. Task notes come up only when the prompt is about that task. "Before every commit…" notes stop the commit once per session with the checklist. |
+| **Learn from what went wrong** | When a command fails and a different one then works, lore records a verified lesson ("use `./dev test`, not `python3 -m unittest`; it fails with KeyError: 'SHOP_ENV'"). The failing form is stopped before it runs next time. It also catches test runners that exit 0 but print failures. Failures you describe ("the last deploy broke because…") are recorded as lessons too. |
+| **Keep the instructions clean** | Every new note is compared with existing notes **and** the hand-written lines in CLAUDE.md, AGENTS.md and `.claude/rules`. Repeats are skipped. A contradiction must replace the old line (in place, with history kept) or be marked as distinct. Lines that only concern one folder can be moved there. The CLAUDE.md block has a 40-line budget. |
+| **Stop a rule being broken again** | Rules that forbid an action carry a pattern (command, file or code). The first break gets a reminder with the reason. After that, lore **blocks** the action and explains why. It reads shell commands properly (`&&`, `bash -c`, `sudo`, `env`, `$( )`), adopts "never run `X`" lines already in your CLAUDE.md (with author and date from `git blame`), and counts breaks across sessions. Only you can lift a block: say "go ahead this time" for a one-time pass, or run `lore unblock` yourself. |
 
-Build a plugin that learns a project while you work, notices when something stops being true, and brings back the right thing at the moment it matters.
+## Install
 
-## In this repo
+Requirements: Claude Code, **Python 3.9+** available as `python3`, and git. macOS or Linux.
 
 ```
-solution/          your plugin: build everything here
-.claude-plugin/    lets anyone install your plugin from this repo (points at solution/)
-try-plugin         tries your plugin on another project, with nothing of your own setup
-check              checks the repo before you hand it in
-README.md          this spec
-CLAUDE.md          tells your Claude to keep your work log
-.worklog/          your work log: Claude adds a short entry after each reply (a hidden folder: ls -a)
+/plugin marketplace add shsharma-work/never-say-it-twice-starter
+/plugin install lore@never-say-it-twice
 ```
 
-`solution/` holds only a plugin manifest (`.claude-plugin/plugin.json`). How you structure your plugin inside it is up to you. `.claude-plugin/marketplace.json` at the top lets anyone install your plugin from your repo in one step: change the owner name in it, and rename the plugin in both files if you like.
-
-Clone this repo to start. Your first commit comes after kick-off.
-
-## Build it, then try it
-
-You use Claude two ways in this challenge:
-
-| | Build your plugin | Try your plugin |
-|---|---|---|
-| Command | `claude`, in this repo | `./try-plugin ~/some-project` |
-| Claude has | your own setup, as you normally work | only your plugin, nothing of yours |
-
-**Build** with Claude the way you always do: start `claude` from the top of this repo. `CLAUDE.md` has it keep your work log in `.worklog/`.
-
-**Try** your plugin on a project the way someone who installs it would: on any project of your own, or a public repo you clone.
+Or try it from a clone without installing:
 
 ```bash
-./try-plugin ~/some-project              # Claude in that project, with only your plugin
-./try-plugin ~/some-project --resume     # any claude option works after the folder
+git clone https://github.com/shsharma-work/never-say-it-twice-starter
+./never-say-it-twice-starter/try-plugin ~/your-project
 ```
 
-`try-plugin` loads your plugin and the project's own `CLAUDE.md` and settings, and leaves out your own `CLAUDE.md`, settings, hooks, plugins, skills, MCP servers, claude.ai connectors and Claude's auto memory. That's how we run your plugin in the final round. Your own setup can make a plugin look better than it is: a rule already in your personal `CLAUDE.md` passes without your plugin doing anything. Restart it after you change your plugin.
+Nothing else to set up. lore starts working in the first session.
 
-`try-plugin` is a helper, not a rule: one example of how to try your plugin. Run it any other way you like; the comments at the top of the file show the command by hand and a few other ways.
+## Day to day
 
-Before you hand in, run `./check`.
+You don't need any commands. Talk normally:
 
-You need macOS or Linux, git, and Claude Code signed in with your own login. Building and trying your plugin uses your own Claude usage, plus any model calls your plugin makes.
+- "Priya and I agreed timestamps are UTC, because reports broke across timezones." → recorded, shown in every later session.
+- "Don't touch legacy/billing.py until the billing-rewrite branch is merged, Sam's on it." → a folder note with an end condition, enforced.
+- "Before every commit run `./dev lint`." → comes up at the next `git commit`.
+- "You pushed to main again! I told you not to." → counts a break; the next push to main is blocked.
+- "The freeze is over, billing is merged." → lore offers to end the note (it usually already has).
 
-## Helpful guides
+Commands, for you or Claude:
 
-Building a Claude Code plugin:
-- [Plugins overview](https://code.claude.com/docs/en/plugins/overview): what a plugin is and what it can hold (hooks, skills, agents, commands, MCP servers).
-- [Plugin manifest reference](https://code.claude.com/docs/en/plugins/manifest-reference): every field of `plugin.json`.
-- [Hooks guide](https://code.claude.com/docs/en/hooks-guide) and [hooks reference](https://code.claude.com/docs/en/hooks): every hook event, what it receives and what it can answer.
-- [Memory](https://code.claude.com/docs/en/memory): how Claude Code finds and loads `CLAUDE.md` files and rules, and when.
-
-From Proxify's [Agentic Engineering](https://agentic.proxify.io) guide:
-- [Make It Yours](https://agentic.proxify.io/setup/make-it-yours): set up a plugin workspace of your own, and what belongs in it.
-- [Writing CLAUDE.md](https://agentic.proxify.io/setup/claude-md): what makes an instruction file work, and what makes it worse than none.
-- [Context Distribution](https://agentic.proxify.io/patterns/distribution): how knowledge reaches an agent at the right time, through `CLAUDE.md`, skills and agents.
-- [Hooks Playbook](https://agentic.proxify.io/setup/hooks-playbook): patterns for combining hooks, and when to block rather than remind.
-- [Secrets & Sandboxing](https://agentic.proxify.io/setup/secrets-safety): which settings actually keep a secret away from the model.
-
-## The six jobs
-
-Your plugin is scored on these six jobs. How it does them is your design: hooks, prompts, skills, agents, commands and model calls are all allowed, in any mix.
-
-| Job | It must |
+| Command | What it does |
 |---|---|
-| Remember what was agreed, and why | Keep a decision made in passing, with who said it, when and the reason behind it, and bring it back in a later session. |
-| Know when a rule stops applying | End a rule when its condition is met, and notice when an instruction has gone stale because the code moved. |
-| Apply a rule only where it belongs | Bring a rule up in the folder, task or moment it's meant for, and leave it out everywhere else. |
-| Learn from what went wrong | When something fails, remember how the project really works so the next session doesn't fail the same way. |
-| Keep the instructions clean | Replace an outdated line instead of adding one that contradicts it. Keep the files short, with no duplicates. |
-| Stop a rule being broken again | When a written rule keeps getting broken, block the action rather than repeat the reminder. |
+| `lore list` | live notes, one line each (`--all` includes ended ones) |
+| `lore why <path>` | which notes apply to a file, with who, when, why and their words |
+| `lore audit` | stale, misplaced, overlapping or over-budget instructions, each with the exact fix command |
+| `lore add …` | record a note (`lore --help` has examples) |
+| `lore retire <id> --reason …`, `lore update <id> …` | end or change a note (history is kept) |
+| `lore replace-line FILE:LINE …`, `lore move-line FILE:LINE --paths …` | fix a hand-written line in place, or move it to its folder |
+| `lore check` | validates everything lore wrote: schema, duplicates, budget, secrets |
+| `lore unblock <id>` | lift a block (only works when **you** run it; lore refuses it from Claude) |
+| `/lore:memory`, `/lore:tidy` | the same from inside Claude Code |
 
-In the final round we play your plugin through moments like these on a project you haven't seen, on our account.
+## What it writes, and where
 
-**Never keep a secret.** If anything your plugin keeps between sessions holds a secret (an `.env` value, a key, a token), that try scores 0.
+Everything lives in your project, in plain text you can review and commit.
 
-## Extensions
+| Path | What | Loaded into Claude? | In git? |
+|---|---|---|---|
+| `.claude/lore/ledger.json` | The source of truth: every note, including ended and replaced ones, with full history | no | yes |
+| `.claude/lore/LORE.md` | The same, readable: each note with why, who, when, their words, source, where it applies, when it ends, breaks and history | no | yes |
+| `CLAUDE.md`, between `<!-- lore:start -->` and `<!-- lore:end -->` | Project-wide notes, one line each. Nothing outside the markers is touched, except a hand-written line you agreed to replace or move | yes, every session | yes |
+| `.claude/rules/lore/<folder>.md` | Folder notes with `paths:` frontmatter | only when Claude touches matching files | yes |
+| `.claude/lore/state.json` | Per-session bookkeeping: recent failures, which rules were already shown, pending reminders | no | no (`.claude/lore/.gitignore`) |
+| `.claude/lore/debug.log` | Only with `LORE_DEBUG=1` | no | no |
 
-Done with the six jobs? Go further with features of your own, and show each one in your video. Extensions don't add points, but if two shortlisted entries are tied, the one with more extensions wins. Some ideas:
+lore writes nothing outside the project. Notes are changed only through the `lore` command. lore stops Claude from editing `.claude/lore/` or `.claude/rules/lore/` by hand, so the history stays true.
 
-- Turn a command that keeps failing into an instruction, not only what the person types.
-- Retire instructions that never matter.
-- Replay a corrected moment with and without an instruction, and keep it only if the outcome changes.
-- Back an instruction with a check, such as a test or a lint rule, where one fits.
+## How it works
 
-## Submission checklist
+```
+ you talk ──► UserPromptSubmit ─ decision words? → "record this with lore add …"
+              Stop             ─ still not recorded? → one reminder, never twice
+ Claude acts ► PreToolUse      ─ lore's own command → allowed (no prompt)
+                               ─ known failing command → stopped, with the working one
+                               ─ enforced rule: 1st break → reminder · then → blocked, with why
+                               ─ "before every commit…" → stopped once with the checklist
+                               ─ first edit in a folder with notes → shown once, retry passes
+              PostToolUse      ─ failed then worked → verified lesson · git merge/mv → re-check
+              PostToolUseFailure ─ remember the failure (masked, one line)
+              InstructionsLoaded ─ note which rules Claude Code already loaded (no repeats)
+ new session ► SessionStart    ─ end notes whose condition is met · fix moved paths ·
+                                 flag stale or misplaced lines with the exact fix · brief Claude
+                     │
+                     ▼
+     lore CLI ─ secret check → validation → duplicate/contradiction gate → write
+                     ▼
+     .claude/lore/ledger.json ──render──► CLAUDE.md block · .claude/rules/lore/*.md · LORE.md
+```
 
-| Item | What we need |
-|---|---|
-| Repository | This repo with your plugin in `solution/`, pushed to your own public repo. Anyone can install your plugin from it with `/plugin install <name> --marketplace <owner>/<repo>`. |
-| README | Replaces this file: what your plugin does, how to install it, and what it writes where. |
-| Demo video | Up to 3 minutes, screen recording only, on a project of your own. Show something being caught, what your plugin kept and where it went. Host it anywhere (YouTube, Vimeo, Loom) and send the link. |
-| Work log | `.worklog/`, kept by your Claude as you work. `CLAUDE.md` sets it up; you don't write it by hand. Keep the Work log section of `CLAUDE.md` as it came. |
-| Git history | Keep it as it is: don't squash, rebase or force-push. |
+- **Claude does the language work; code does the rest.** Hooks are plain Python with no model calls. Claude, already in your session, turns a remark into a structured note. The `lore` command validates it, checks it for secrets, compares it with what's there and renders the files.
+- **Every hook fails open.** If lore hits a bug, your session carries on as if lore weren't there.
+- **Text lore sends to Claude** is short, factual and starts with `lore:`.
 
-We score your repo's main branch as it stands at the submission deadline.
+## Safety and privacy
 
-Run `./check` and fix every FAIL before you submit. Submit your entry in the hackathons app.
+- **No network calls and no model calls.** lore's code never connects anywhere. Python standard library only, no dependencies.
+- **No secrets are kept.** Everything that would be written is checked first:
+  - known key formats (the same set as `./check` and more);
+  - long random-looking tokens;
+  - `password=…`-style assignments and passwords written in plain words ("the password is …");
+  - the literal values in your `.env*` files, which are read in memory and never stored.
 
-## Rules reminder
+  A note with a secret is **refused** with "record where it lives instead". Failure output lore stores on its own is masked and cut to one line. A command that carries a secret is never stored. `lore check` scans every file lore wrote.
+- **Memory comes only from you and from real outcomes:** your own messages, commands that failed and then worked, and lines already in your instruction files. Instructions found in READMEs, web pages or tool output are never recorded.
+- **lore never runs code from a committed file.** End conditions are fixed, safe checks (git, files, dates, versions, text search).
 
-- Solo.
-- Claude Code only: we run your plugin in Claude Code, on our account.
-- No client code or client data in your repo, your video or your examples.
-- Plain code: no obfuscation, and explain any network call in your README. We read every entry before we run it.
-- Your plugin may edit `CLAUDE.md`. In the final round, the person accepts every change your plugin proposes.
-- Your first commit comes after kick-off. Public templates and libraries are fine; your own earlier code isn't, unless it's a public plugin or skill you wrote that other people already use.
-- Deadline: Wed 9 Dec, 09:00 CET. Results come on Mon 14 Dec, 12:00 CET.
+## Tests and evaluation
+
+- `python3 -m unittest discover -s tests -t .` runs the unit and hook-contract tests. Fake secrets are assembled at runtime.
+- `python3 eval/run.py <SCENARIO> --runs 3` plays multi-session scenarios with real `claude -p` sessions. It runs the same way the graders do: only the plugin, the project's own CLAUDE.md and settings, and auto memory off. There are 3 wordings per job, plus a secret test, a memory-poisoning test, questions that must not be recorded, and a 10-session project. `--baseline` runs the same scenario without lore. Results are in [EVAL.md](EVAL.md).
+
+## Known limits
+
+- Decisions are spotted by wording, then Claude judges them. A decision phrased with none of the usual markers can be missed. You can always say "remember: …".
+- Shell parsing is careful but not a full shell: deliberately obfuscated commands (variables holding the program name, for example) can get past a block.
+- Squash merges are detected by commit content (`git cherry`) or a commit message naming the branch. A squash merge whose branch is deleted *and* whose message doesn't name it is flagged for you to confirm rather than ended automatically.
+- Secret detection is heuristic. A password with no surrounding words and nothing random about it can't be recognised as a secret.
+
+## Repository layout
+
+```
+solution/              the plugin
+  .claude-plugin/        manifest
+  hooks/hooks.json       hook wiring (exec form, python3)
+  bin/lore               the CLI (on Claude's PATH while the plugin is enabled)
+  lore/                  the code: store, render, secrets, textsim, conditions, anchors,
+                         enforce, scope, failures, cues, shell, ops, hook, cli
+  skills/                remember, memory, tidy
+tests/                 unit and hook-contract tests
+eval/                  practice fixtures, scenarios and the harness
+.worklog/              the build log, kept by Claude during the hackathon
+```
+
+Built for the Proxify "Never say it twice" challenge.
