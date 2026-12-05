@@ -57,6 +57,16 @@ class ShellTest(unittest.TestCase):
     def test_quotes_are_one_word(self):
         self.assertEqual(shell.segments('echo "pip install is banned"'), ["echo pip install is banned"])
 
+    def test_only_lore(self):
+        ok = ['lore add --text "a > b" --why "c"', "lore add --text a --why b && lore list", "lore add --help 2>&1 | head -40",
+              'lore add --text "Use \\`x\\`" --why y; lore check']
+        bad = ["lore add --text a && rm -rf x", "lore list > notes.txt", "lore add --text $(whoami)", "ls && lore list",
+               "lore list | sh", 'lore add --text a; bash -c "rm x"']
+        for c in ok:
+            self.assertTrue(shell.only_program(c, "lore"), c)
+        for c in bad:
+            self.assertFalse(shell.only_program(c, "lore"), c)
+
     def test_write_targets(self):
         self.assertIn("legacy/a.py", shell.write_targets("echo x > legacy/a.py"))
         self.assertIn("legacy/a.py", shell.write_targets("sed -i 's/a/b/' legacy/a.py"))

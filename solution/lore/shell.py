@@ -51,8 +51,9 @@ def segments(cmd: str, depth: int = 0) -> List[str]:
     if not cmd or depth > 3:
         return []
     out: List[str] = []
-    for m in SUBST.finditer(cmd):
-        out.extend(segments(m.group(1) or m.group(2) or "", depth + 1))
+    if has_substitution(cmd):
+        for m in SUBST.finditer(cmd):
+            out.extend(segments(m.group(1) or m.group(2) or "", depth + 1))
     cur: List[str] = []
     groups: List[List[str]] = []
     for t in _tokens(cmd):
@@ -153,6 +154,23 @@ def is_single_simple(cmd: str, program: str) -> bool:
     if not toks or any(set(t) <= set(";&|<>()") for t in toks):
         return False
     return toks[0].rsplit("/", 1)[-1] == program
+
+
+def only_program(cmd: str, program: str, harmless=("head", "tail")) -> bool:
+    """True if every simple command in cmd is `program` (or a harmless pager like head/tail),
+    with no substitutions, no file redirects and no other programs. `lore a && lore b` passes."""
+    if not cmd or has_substitution(cmd) or re.search(r"(?<![0-9&])>|<", _strip_quoted(cmd)):
+        return False
+    segs = segments(re.sub(r"\d?>&\d", " ", cmd))
+    if not segs or any(_strip_quoted(cmd).count(x) for x in ("bash -c", "sh -c", "eval ")):
+        return False
+    progs = [s.split()[0].rsplit("/", 1)[-1] for s in segs if s.split()]
+    return progs[0] == program and all(p == program or p in harmless for p in progs)
+
+
+def _strip_quoted(cmd: str) -> str:
+    """cmd with quoted text removed (so '>' inside a note's text is not a redirect)."""
+    return re.sub(r"'[^']*'|\"(?:\\.|[^\"\\])*\"", "''", cmd).replace("2>&1", "")
 
 
 def first_words(seg: str, n: int = 2) -> Tuple[str, ...]:

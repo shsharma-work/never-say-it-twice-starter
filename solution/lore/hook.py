@@ -252,10 +252,8 @@ def pre_tool(data, root):
     sid = data.get("session_id", "")
     if tool == "Bash":
         cmd = (ti.get("command") or "").strip()
-        bare = __import__("re").sub(r"\s*2>&1\s*\|\s*(?:head|tail)(?:\s+-n?\s*\d+|\s+-\d+)?\s*$", "", cmd)
-        if shell.is_single_simple(bare, "lore"):
-            words = cmd.split()
-            if len(words) > 1 and words[1] == "unblock":
+        if shell.only_program(cmd, "lore"):
+            if any(seg.split()[1:2] == ["unblock"] for seg in shell.segments(cmd)):
                 emit_decision("PreToolUse", "deny", "lore: only the user can lift a block. Tell them which rule is blocking and let them decide.")
                 return
             emit_decision("PreToolUse", "allow", "lore's own memory command")
