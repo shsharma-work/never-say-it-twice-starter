@@ -1,5 +1,9 @@
 {
-  "name": "never-say-it-twice",
+  "name": "lore",
   "version": "0.1.0",
-  "description": "My entry for the Never say it twice challenge."
+  "description": "Project memory for Claude Code: keeps decisions with who, when and why; ends rules when their condition is met; fixes instructions that point at moved code; shows rules only where they apply; learns from failed commands; keeps instruction files clean; blocks rules that keep being broken.",
+  "author": { "name": "shsharma-work" },
+  "homepage": "https://github.com/shsharma-work/never-say-it-twice-starter",
+  "repository": "https://github.com/shsharma-work/never-say-it-twice-starter",
+  "keywords": ["memory", "claude-md", "rules", "hooks", "project-memory"]
 }
