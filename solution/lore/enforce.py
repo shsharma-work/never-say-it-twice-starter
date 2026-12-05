@@ -247,7 +247,7 @@ def correction_strike(root: str, prompt: str, session: str) -> List[Dict[str, An
             s = textsim.score(prompt, e["text"])
             if s > best_s:
                 best, best_s = e, s
-        if best is not None and best_s >= 0.2:
+        if best is not None and best_s >= 0.3 and (textsim.subjects(prompt)[0] | textsim.subjects(prompt)[1] | textsim.tokens(prompt)) & (textsim.tokens(best["text"])):
             if not best.get("enforce"):
                 spec = infer_forbid(root, best["text"])
                 if not spec:
@@ -321,7 +321,7 @@ def adopt_lines(root: str, ledger: Dict[str, Any]) -> List[Dict[str, Any]]:
             e = model.new_entry(
                 store.next_id(ledger),
                 h["text"],
-                "written in %s%s; lore enforces it because it is a hard rule" % (f, " by " + blame["who"] if blame.get("who") else ""),
+                ops.reason_from_line(h["text"], f, blame),
                 blame.get("who") or "a project maintainer (%s)" % f,
                 kind="rule",
                 source_type="agents_md" if f.endswith("AGENTS.md") else "claude_md",

@@ -46,7 +46,7 @@ def session_start(data, root):
     st = store.load_state(root)
     # Fresh per-session state; keep the 5 most recent sessions.
     ss = st.setdefault("sessions", {})
-    if source in ("startup", "clear") or sid not in ss:
+    if source in ("startup", "clear", "compact") or sid not in ss:
         ss[sid] = {"started": time.time(), "loaded": [], "shown": [], "gated": [], "moments": [], "failures": []}
     for k in sorted(ss, key=lambda k: ss[k].get("started", 0))[:-5]:
         ss.pop(k, None)
@@ -90,6 +90,10 @@ def session_start(data, root):
     for f in (rep.get("check_failed") or [])[:3]:
         parts.append("Rule check failing: %s \"%s\" is broken in the code%s. Fix it when you are working there." % (
             f["entry"]["id"], model.short(f["entry"]["text"], 70), (" (" + f["where"] + ")") if f["where"] else ""))
+    noreason = [e for e in live if str(e.get("why", "")).startswith("no reason written")]
+    if noreason:
+        parts.append("No reason is written down for: %s. If the user explains one, record it with `lore update <id> --why \"…\"`."
+                     % "; ".join('%s "%s"' % (e["id"], model.short(e["text"], 50)) for e in noreason[:3]))
     blocked = [e for e in live if e.get("enforce") and _level(e) == "block"]
     if blocked:
         parts.append("Blocked by lore (broken before): " + "; ".join("%s %s" % (e["id"], model.short(e["text"], 60)) for e in blocked[:5]) + ".")

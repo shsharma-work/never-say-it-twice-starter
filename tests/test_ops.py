@@ -164,3 +164,12 @@ class InferAndLineCheckTest(RepoCase):
         cm = self.read("CLAUDE.md")
         self.assertIn("config/settings.yaml", cm)  # the wrong line was not touched
         self.assertNotIn("Use `requests` for HTTP calls.", cm)
+
+
+class ReasonTest(RepoCase):
+    def test_reason_taken_from_line_or_honestly_missing(self):
+        self.assertEqual(ops.reason_from_line("Never run `pip install`; it bypasses the pinned versions.", "CLAUDE.md", {}), "it bypasses the pinned versions")
+        self.assertEqual(ops.reason_from_line("Use UTC because reports broke across timezones.", "CLAUDE.md", {}), "reports broke across timezones")
+        r = ops.reason_from_line("Never run `pip install` directly.", "CLAUDE.md", {"who": "Sam", "when": "2026-11-02T00:00:00Z"})
+        self.assertIn("no reason written in CLAUDE.md", r)
+        self.assertIn("Sam on 2026-11-02", r)

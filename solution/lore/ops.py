@@ -15,6 +15,19 @@ class Result:
         self.code, self.message, self.entry = code, message, entry
 
 
+REASON = re.compile(r"(?i)(?:\bbecause\b|\bsince\b|\bso that\b|\botherwise\b|\bas\b(?= it| they| we| the)|[;:—-]\s*(?=it |they |this |that |we ))\s*(.+)$")
+
+
+def reason_from_line(line: str, f: str, blame: Dict[str, str]) -> str:
+    """The reason a hand-written line gives for itself, or an honest note that none was written."""
+    m = REASON.search(line or "")
+    if m and len(m.group(1).split()) >= 3:
+        return m.group(1).strip().rstrip(".")
+    who = blame.get("who")
+    when = (blame.get("when") or "")[:10]
+    return "no reason written in %s%s; ask the user if it matters" % (f, (" (added by %s%s)" % (who, " on " + when if when else "")) if who else "")
+
+
 def resolve_who(root: str, who: str) -> str:
     """Replace 'user'/'me'/'I' with the git user name, so notes name real people."""
     name = paths.git_user(root)
@@ -368,7 +381,7 @@ def move_line(root: str, ref: str, globs: List[str], why: str = "", who: str = "
         e = model.new_entry(
             store.next_id(ledger),
             h["text"],
-            why or "inferred: it only concerns %s, so it was moved out of %s to load only there" % (", ".join(globs), f),
+            why if why and not why.startswith("inferred: it only concerns") else reason_from_line(h["text"], f, blame),
             who or blame.get("who") or resolve_who(root, ""),
             kind="rule",
             source_type="agents_md" if f.endswith("AGENTS.md") else "claude_md",
@@ -381,7 +394,7 @@ def move_line(root: str, ref: str, globs: List[str], why: str = "", who: str = "
             e["when"] = blame["when"]
         e["scope"]["paths"] = globs
         e["anchors"] = anchors.extract(root, h["text"])
-        model.add_history(e, "moved from %s to apply only to %s" % (ref, ", ".join(globs)))
+        model.add_history(e, "moved from %s to apply only to %s, because it only concerns that code" % (ref, ", ".join(globs)))
         instructions.replace_line(root, f, n, None, expect=h["text"])
         ledger["entries"].append(e)
         render.render(root, ledger)
