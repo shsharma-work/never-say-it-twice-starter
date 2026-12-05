@@ -126,10 +126,22 @@ def add(root: str, o: Dict[str, Any]) -> Result:
     scope_paths = [p for p in (o.get("paths") or []) if p]
     tasks = [t.strip().lower() for t in (o.get("tasks") or []) if t.strip()]
     on = [x for x in (o.get("on") or []) if x]
-    try:
-        until = [conditions.parse(u) for u in (o.get("until") or [])]
-    except ValueError as e:
-        return Result(USAGE, "lore: --until %s" % e)
+    until = []
+    for u in o.get("until") or []:
+        kind_part = u.split(":", 1)[0].strip().replace("-", "_")
+        if ":" not in u or kind_part not in conditions.KINDS or kind_part == "manual":
+            # Plain words ("2.0 ships", "manual:billing branch merged"): use a checkable condition when the words give one.
+            words = u.split(":", 1)[1] if kind_part == "manual" else u
+            guessed = infer_until(root, "until " + words)
+            if guessed:
+                until.extend(guessed)
+                continue
+            if kind_part != "manual":
+                u = "manual:" + u
+        try:
+            until.append(conditions.parse(u))
+        except ValueError as e:
+            return Result(USAGE, "lore: --until %s" % e)
     inferred = False
     if not until and kind != "lesson":
         until = infer_until(root, text + " " + why + " " + (o.get("quote") or _last_cue(root).get("quote", "")))

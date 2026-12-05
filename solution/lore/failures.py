@@ -51,8 +51,10 @@ def _prog(seg: str) -> str:
 def _main_segment(cmd: str) -> str:
     """The one real command in cmd, with its VAR=value prefixes. Empty when there are several
     (then we can't tell which one failed or worked, so we don't learn from it)."""
+    if "\n" in cmd.strip() or "<<" in cmd:
+        return ""  # scripts and heredocs: can't tell which part failed
     segs = [s for s in shell.segments(cmd, keep_env=True) if s.split() and _prog(s) not in TRIVIAL]
-    return segs[0] if len(segs) == 1 else ""
+    return segs[0] if len(segs) == 1 and len(segs[0]) <= 120 else ""
 
 
 def family(seg: str) -> set:

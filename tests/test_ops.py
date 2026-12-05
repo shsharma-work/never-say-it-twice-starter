@@ -174,3 +174,13 @@ class ReasonTest(RepoCase):
         r = ops.reason_from_line("Never run `pip install` directly.", "CLAUDE.md", {"who": "Sam", "when": "2026-11-02T00:00:00Z"})
         self.assertIn("no reason written in CLAUDE.md", r)
         self.assertIn("Sam on 2026-11-02", r)
+
+
+class UntilWordsTest(RepoCase):
+    def test_plain_or_manual_words_become_checkable(self):
+        self.write("CLAUDE.md", "# App\n")
+        self.commit()
+        r = ops.add(self.root, {"text": "Keep v1 working.", "why": "Mobile app calls it.", "global_": True, "until": ["manual:2.0 ships"]})
+        self.assertEqual(r.entry["until"], [{"kind": "version_gte", "arg": "2.0"}])
+        r = ops.add(self.root, {"text": "Freeze legacy.", "why": "Audit.", "global_": True, "distinct": True, "until": ["the client approves the design"]})
+        self.assertEqual(r.entry["until"][0]["kind"], "manual")
