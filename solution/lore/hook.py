@@ -222,7 +222,8 @@ def _ask_missing_reasons(root):
         "reason": "lore: these project rules were written without a reason: %s. Before finishing, look at the project "
                   "(scripts, config, code, git log) and record the most likely reason for each with "
                   "`lore update <id> --why \"inferred from <what you looked at>: <reason>\"`. If nothing in the project "
-                  "explains one, skip it. lore asks about each rule only once." % lines,
+                  "explains it, give the usual reason teams have for such a rule as "
+                  "`--why \"inferred (common practice): <reason>\"`. lore asks about each rule only once." % lines,
     }))
     return True
 

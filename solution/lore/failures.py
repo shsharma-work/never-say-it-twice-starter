@@ -15,7 +15,7 @@ TRIVIAL = {"ls", "cd", "pwd", "cat", "head", "tail", "echo", "printf", "grep", "
            "true", "false", "sleep", "clear", "env", "export", "source", ".", "lore", "less", "more", "file", "stat", "diff", "sort"}
 ERR_LINE = re.compile(
     r"(?i)(error|not found|no such|missing|enoent|modulenotfound|importerror|cannot|can't|unknown|denied|refused|invalid|"
-    r"failed|failure|unrecognized|traceback|exception|fatal|command not found|no module named)"
+    r"failed|failure|unrecognized|traceback|exception|fatal|command not found|no module named|not set|is required|requires)"
 )
 FAIL_OUTPUT = re.compile(
     r"(?m)(^FAILED\b|^FAIL\b|\b\d+ (?:failed|failing|errors?)\b|^Traceback \(most recent call last\)|npm ERR!|\berror TS\d+|"
@@ -35,8 +35,9 @@ REAL_ERR = re.compile(r"^\s*(?:\w*(?:Error|Exception)\b|error\b|Error\b|fatal\b|
 
 def signature(error: str, root: str = "") -> str:
     lines = [l.strip() for l in (error or "").splitlines() if l.strip()]
-    lines = [l for l in lines if not re.match(r"^Exit code \d+$", l)]
-    pick = next((l for l in lines if REAL_ERR.match(l)), None) or next((l for l in lines if ERR_LINE.search(l) and not re.search(r"[{};]\s*$|=>|\bthrow\b|\breturn\b", l)), lines[0] if lines else "")
+    lines = [l for l in lines if not re.match(r"^Exit code \d+$", l) and not re.match(r"^\s*\w+:\s*[|>]-?\s*$", l)
+             and not re.match(r"^(?:TAP version|# (?:Subtest|tests|pass|suites|duration)|ok \d+|1\.\.\d+|>)", l)]
+    pick = next((l for l in lines if REAL_ERR.match(l) and len(l.split()) >= 3), None) or next((l for l in lines if REAL_ERR.match(l)), None) or next((l for l in lines if ERR_LINE.search(l) and not re.search(r"[{};]\s*$|=>|\bthrow\b|\breturn\b", l)), lines[0] if lines else "")
     return model.short(secrets.mask(pick, root), 160)
 
 
