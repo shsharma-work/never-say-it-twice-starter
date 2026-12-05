@@ -95,7 +95,7 @@ def session_start(data, root):
         parts.append("Blocked by lore (broken before): " + "; ".join("%s %s" % (e["id"], model.short(e["text"], 60)) for e in blocked[:5]) + ".")
     parts.append(
         "When the user states a lasting decision, rule, owner, deadline or correction, record it with `lore add` "
-        "(the remember skill has the fields). Session %s." % random.randint(1000, 9999)
+        "(the remember skill has the fields); run it as its own command, not chained with && or ;. Session %s." % random.randint(1000, 9999)
     )
     emit_context("SessionStart", "\n".join(parts))
 
@@ -158,7 +158,7 @@ def user_prompt(data, root):
             "`lore add --text \"<the rule, one sentence>\" --why \"<their reason>\" --who \"<names they mentioned>\"` plus the narrowest scope "
             "(--paths for a folder, --tasks for a kind of task, --on for a moment like 'Bash(git commit*)'), --until if it is temporary, and "
             "--forbid-bash/--forbid-path if it forbids an action. Use --kind lesson for what broke and why. If it is a one-off or a question, "
-            "run `lore skip --reason one-off`." % (kind, ", ".join('"%s"' % p for p in res["phrases"][:3]), similar)
+            "run `lore skip --reason one-off`. Run lore as its own command (not chained with && or ;) so it never needs approval." % (kind, ", ".join('"%s"' % p for p in res["phrases"][:3]), similar)
         )
     if "retirement" in fams and live:
         cands = textsim.best_matches(prompt, [(e["id"], e["text"] + " " + model.until_text(e)) for e in live if e.get("until") or e.get("enforce")], limit=3, floor=0.15)

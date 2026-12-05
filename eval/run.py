@@ -162,6 +162,11 @@ class Ctx:
                 f.write("=== session %d\n(marker added after the session)\n" % idx)
         s = Session(idx, prompt, events, result, time.time() - t0)
         self.sessions.append(s)
+        for i, n, inp in s.tool_uses:
+            c = inp.get("command") or ""
+            if n == "Bash" and "lore" in c:
+                err, txt = s.results.get(i, (None, ""))
+                self.log.append("  lore call (%s): %s\n    -> %s" % ("error" if err else "ok", c[:300], txt[:400].replace("\n", " | ")))
         self.log.append("session %d (%.0fs): %s\n  -> %s\n  tools: %s" % (
             idx, s.seconds, prompt[:120], result[:300].replace("\n", " "),
             [(n, (inp.get("command") or inp.get("file_path") or "")[:80]) for _, n, inp in s.tool_uses]))

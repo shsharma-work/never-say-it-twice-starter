@@ -156,7 +156,7 @@ def is_single_simple(cmd: str, program: str) -> bool:
     return toks[0].rsplit("/", 1)[-1] == program
 
 
-def only_program(cmd: str, program: str, harmless=("head", "tail")) -> bool:
+def only_program(cmd: str, program: str, harmless=("head", "tail", "echo", "printf", "true")) -> bool:
     """True if every simple command in cmd is `program` (or a harmless pager like head/tail),
     with no substitutions, no file redirects and no other programs. `lore a && lore b` passes."""
     if not cmd or has_substitution(cmd) or re.search(r"(?<![0-9&])>|<", _strip_quoted(cmd)):

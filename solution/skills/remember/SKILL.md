@@ -9,6 +9,8 @@ lore keeps what was agreed in this project: the note, **why**, **who** said it, 
 
 ## The command
 
+Run `lore` as **its own Bash command**, not chained with `&&`, `;` or other programs. On its own it runs without asking for approval; chained, it can be blocked.
+
 ```
 lore add --text "<the note, one sentence>" --why "<their reason>" --who "<names>" [scope] [--until KIND:ARG] [--forbid-…]
 ```

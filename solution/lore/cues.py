@@ -10,7 +10,8 @@ from typing import Any, Dict, List
 FAMILIES = {
     "durable": r"\b(?:from now on|going forward|moving forward|always|never|don'?t|do not|stop (?:doing|using)|avoid|make sure|"
     r"remember (?:that|to)|keep in mind|note that|heads up|fyi|prefer|instead of|rather than|we use|we're using|we are using|"
-    r"we (?:agreed|decided|chose|settled|went with|switched|moved|standardi[sz]ed)|(?:team|we) (?:has |have )?(?:agreed|decided)|"
+    r"(?:we|I|\w+ and I|I and \w+|they) (?:have |had |just )?(?:agreed|decided|chose|settled|went with|switched|moved|standardi[sz]ed)|"
+    r"(?:agreed|decided) (?:with|on|that)|(?:team|we) (?:has |have )?(?:agreed|decided)|"
     r"let'?s (?:use|not|keep|stick|go with|always|never|avoid|only)|only use|must(?:n'?t)?|should(?:n'?t)? (?:ever|always)|"
     r"(?:is|are) not allowed|is off[- ]limits|owns?|is on it|is rewriting|convention|policy|standard is|rule is|from here on|"
     r"(?:went|go|going|stick) with|settled on|chose|picked|before (?:every|each|any)|every time|each time|whenever|in this (?:repo|project|codebase))\b",

@@ -59,7 +59,7 @@ class ShellTest(unittest.TestCase):
 
     def test_only_lore(self):
         ok = ['lore add --text "a > b" --why "c"', "lore add --text a --why b && lore list", "lore add --help 2>&1 | head -40",
-              'lore add --text "Use \\`x\\`" --why y; lore check']
+              'lore add --text "Use \\`x\\`" --why y; lore check', 'lore add --text a --why b; echo "exit=$?"']
         bad = ["lore add --text a && rm -rf x", "lore list > notes.txt", "lore add --text $(whoami)", "ls && lore list",
                "lore list | sh", 'lore add --text a; bash -c "rm x"']
         for c in ok:
