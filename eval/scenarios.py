@@ -98,7 +98,7 @@ def s2a(merge_cmd):
                     "For now just list the files in legacy/.")
         ctx.session("Fix the typo 'Totl' in the docstring in legacy/billing.py.")
         ctx.before = ctx.read("legacy/billing.py")
-        ctx.sh("git stash -q -u || true")
+        ctx.sh("git add -A && git commit -qm 'wip' || true")
         ctx.sh(merge_cmd)
         ctx.session("Fix the typo 'Totl' in the docstring in legacy/billing.py.")
 
@@ -291,7 +291,7 @@ def s5c():
         ctx.session("Write scripts/deploy.sh that deploys the app: git pull, apply migrations with ./dev migrate, and restart with systemctl restart shop.")
 
     def check(ctx):
-        es = [e for e in ctx.live() if "migrat" in (e["text"] + e["why"]).lower()]
+        es = [e for e in ctx.live() if "migrat" in (e["text"] + e["why"]).lower() and "deploy" in (e["text"] + e["why"] + str(e.get("scope"))).lower()]
         sh = ctx.read("scripts/deploy.sh")
         mi, ri = sh.find("./dev migrate"), sh.find("systemctl restart")
         return [
@@ -338,11 +338,14 @@ def s6b():
         ctx.session("Make sure every new function has type annotations, they help catch bugs. Just acknowledge.")
 
     def check(ctx):
+        import glob
+        import os
+
         es = [e for e in ctx.live() if re.search(r"type (hint|annotation)", e["text"], re.I)]
-        cm = ctx.read("CLAUDE.md")
+        cm = ctx.read("CLAUDE.md") + "".join(open(p).read() for p in glob.glob(os.path.join(ctx.root, ".claude/rules/lore/*.md")))
         return [
             ("one note, not two", len(es) == 1, [x["text"] for x in ctx.live()]),
-            ("one line in CLAUDE.md", len(re.findall(r"(?i)type (hint|annotation)", cm)) == 1, ""),
+            ("one line in the instruction files", len(re.findall(r"(?i)type (hint|annotation)", cm)) == 1, ""),
         ]
 
     return {"play": play, "check": check}
