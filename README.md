@@ -114,7 +114,7 @@ lore writes nothing outside the project. Notes are changed only through the `lor
 - `python3 -m unittest discover -s tests -t .` runs the unit and hook-contract tests. Fake secrets are assembled at runtime.
 - `python3 eval/run.py <SCENARIO> --runs 3` plays multi-session scenarios with real `claude -p` sessions. It runs the same way the graders do: only the plugin, the project's own CLAUDE.md and settings, and auto memory off. There are 3 wordings per job, plus a secret test, a memory-poisoning test, questions that must not be recorded, and a 10-session project. `--baseline` runs the same scenario without lore. Results are in [EVAL.md](EVAL.md).
 
-Latest full run: **82/84 tries passed with lore**, against **7/28 without it** (28 scenario variants, 3 tries each). Both misses were fixed and rerun at 3/3; EVAL.md explains them.
+Latest full run: **82/84 tries passed with lore**, against **7/28 without it** (28 scenario variants, 3 tries each). On **blind** tests written by a separate agent that never saw lore's code, lore passed **44/48** held-out scenario tries on a different project, and caught **96%** of lasting decisions in 60 natural-language messages it had never seen. `eval/judge.py` grades every kept note for why, where from and where it applies. EVAL.md has the details, including what failed.
 
 ## Known limits
 

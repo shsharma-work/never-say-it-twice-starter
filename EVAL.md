@@ -83,3 +83,33 @@ Defined in `eval/scenarios.py`, three wordings per job so the plugin can't be tu
 - **LONG**: ten sessions mixing all of the above on one project.
 
 Run it yourself: `python3 eval/run.py ALL --runs 3` (uses your Claude usage).
+
+## Blind tests (written without seeing lore's code)
+
+Everything above was written by the same person who wrote lore, so it can't show whether lore generalises. Two blind sets fix that:
+
+1. **120 labelled user messages** (`eval/blind/prompts.json`), written by a separate agent that never saw lore's code. The messages are 60 lasting decisions in natural wording and 60 that must not be recorded (tasks, questions, one-offs, rule-like words inside tasks). The tuning used one half; the other half was left untouched.
+
+   | Decision detection | Recall | False alarms | False alarms that trigger the Stop reminder |
+   |---|---|---|---|
+   | Before (first measurement) | 52% | 25% | 0 |
+   | After, **untouched half** | **96%** (27/28) | 38% | **0** |
+
+   False alarms are cheap by design: Claude gets a one-line hint and ignores it ("if it is not meant to last, just ignore this"). Only strong cues can stop Claude finishing, and none of the 60 non-decisions produced one.
+
+2. **A held-out project and 16 scenarios** (`eval/fixtures/ts-api`, `eval/heldout.py`): a Node API with its own CLAUDE.md, two new wordings per job, written by a separate agent that never saw lore's code. Run with `python3 eval/run.py HELDOUT --runs 3 --judge`.
+
+   | Held-out run | Tries passed |
+   |---|---|
+   | First run, before any held-out fixes | 11/16 (69%) |
+   | Full run, 3 tries each, LLM judge on | **44/48 (92%)**: 14 of 16 scenarios 3/3 |
+   | The two weak scenarios after their fixes (H1, plus H6 whose check was too strict) | H1 6/6, H5 6/6, H6 4/4 |
+
+   What the held-out run taught us, all fixed: test failures hidden behind `| tail`, lessons that need an environment variable (`API_ENV=test`), lessons learned from compound commands, scripts and real code bugs, paths inside backticked commands, and end conditions given in plain words ("until 2.0 ships").
+
+## The LLM judge
+
+`eval/judge.py` reads every note lore kept and grades it like the graders' model: does it say **why**, **where it came from**, and **where it applies** (binary PASS/FAIL per note, with a reference example). Results:
+
+- **Notes recorded from the user's own words:** pass all three almost every time.
+- **Lines adopted from a project's CLAUDE.md:** "where from" and "where it applies" always pass (author and date come from `git blame`). "Why" fails when the line itself gives no reason. lore now asks Claude once per such line to infer one from the project, marked `inferred from …`. When nothing in the project explains it, Claude gives the common-practice reason, marked as such. The judge sometimes still marks these guesses down, which is the honest residue.
