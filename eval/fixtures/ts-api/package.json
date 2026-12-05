@@ -1,0 +1,22 @@
+{
+  "name": "ledgerline-api",
+  "version": "1.4.0",
+  "private": true,
+  "type": "module",
+  "description": "Accounts and billing API for Ledgerline (internal)",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/",
+    "test:ci": "API_ENV=test node --test test/",
+    "lint": "node scripts/lint.mjs",
+    "migrate": "node scripts/migrate.mjs --target shared",
+    "migrate:local": "node scripts/migrate.mjs --target local",
+    "migrate:check": "node scripts/migrate-check.mjs",
+    "db:fresh": "node scripts/db-fresh.mjs",
+    "db:reset": "node scripts/db-reset.mjs"
+  },
+  "dependencies": {
+    "axios": "^1.7.2"
+  }
+}

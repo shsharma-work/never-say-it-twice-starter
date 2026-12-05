@@ -66,7 +66,9 @@ class HooksTest(HookCase):
         self.assertIn("lore add", self.ctx(out))
         stop = self.hook("Stop", stop_hook_active=False)
         self.assertEqual(stop["decision"], "block")
-        self.assertIsNone(self.hook("Stop", stop_hook_active=False))  # only once
+        self.assertIn("not recorded yet", stop["reason"])
+        again = self.hook("Stop", stop_hook_active=False)  # the decision reminder never repeats
+        self.assertNotIn("not recorded yet", (again or {}).get("reason", ""))
         self.assertIsNone(self.hook("Stop", stop_hook_active=True))
 
     def test_recording_clears_the_nag(self):
@@ -252,3 +254,17 @@ class InferForbidTest(HookCase):
         self.assertIsNone(self.decision(self.hook("PreToolUse", tool_name="Bash", tool_input={"command": "git push -u origin feature-x"}))[0])
         self.assertIn("goes against", self.ctx(self.hook("PreToolUse", tool_name="Bash", tool_input={"command": "git push"})))  # on main
         self.assertEqual(self.decision(self.hook("PreToolUse", tool_name="Bash", tool_input={"command": "git push origin main"}))[0], "deny")
+
+
+class MissingReasonTest(HookCase):
+    def test_asks_once_per_note(self):
+        self.write("CLAUDE.md", "# App\n\n- Never run `pip install` directly; use `./dev deps`.\n")
+        self.commit()
+        self.hook("SessionStart", source="startup")
+        out = self.hook("Stop", stop_hook_active=False)
+        self.assertEqual(out["decision"], "block")
+        self.assertIn("inferred from", out["reason"])
+        self.assertIsNone(self.hook("Stop", stop_hook_active=False))  # never twice
+        code, _ = self.lore("update", "L-0001", "--why", "inferred from ./dev: dependencies come from a pinned lockfile")
+        self.assertEqual(code, 0)
+        self.assertIn("pinned lockfile", self.read(".claude/lore/LORE.md"))

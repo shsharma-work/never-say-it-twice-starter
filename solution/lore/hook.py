@@ -202,16 +202,42 @@ def _mtime(p):
 
 # ---------------------------------------------------------------- Stop
 
+def _ask_missing_reasons(root):
+    """Once per note, ever: ask Claude to infer a reason for rules that came without one."""
+    if not _has_memory(root):
+        return False
+    with store.locked(root):
+        ledger = store.load_ledger(root)
+        need = [e for e in ledger["entries"] if model.is_live(e) and str(e.get("why", "")).startswith("no reason written")
+                and not e.get("why_asked")]
+        if not need:
+            return False
+        for e in need[:3]:
+            e["why_asked"] = model.now_iso()
+        store.save_ledger(root, ledger)
+    lines = "; ".join('%s "%s"' % (e["id"], model.short(e["text"], 70)) for e in need[:3])
+    print(json.dumps({
+        "decision": "block",
+        "reason": "lore: these project rules were written without a reason: %s. Before finishing, look at the project "
+                  "(scripts, config, code, git log) and record the most likely reason for each with "
+                  "`lore update <id> --why \"inferred from <what you looked at>: <reason>\"`. If nothing in the project "
+                  "explains one, skip it. lore asks about each rule only once." % lines,
+    }))
+    return True
+
+
 def stop(data, root):
     if data.get("stop_hook_active"):
         return
     st = store.load_state(root)
     cue = st.get("last_cue") or {}
     if not cue.get("pending") or cue.get("nagged") or cue.get("strength") != "strong":
+        _ask_missing_reasons(root)
         return
     if cue.get("session") and cue["session"] != data.get("session_id"):
         return
     if _mtime(paths.ledger_path(root)) > (cue.get("ledger_mtime") or 0):
+        _ask_missing_reasons(root)
         return
     cue["nagged"] = True
     st["last_cue"] = cue

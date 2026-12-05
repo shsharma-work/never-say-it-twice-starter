@@ -191,7 +191,7 @@ def make_project(fixture):
     return root, env
 
 
-def run_variant(scn, var, try_no, plugin, keep):
+def run_variant(scn, var, try_no, plugin, keep, judge_on=False):
     root, env = make_project(var.get("fixture", scn.get("fixture", "py-app")))
     log = []
     ctx = Ctx(root, plugin, env, log)
@@ -202,6 +202,17 @@ def run_variant(scn, var, try_no, plugin, keep):
         checks = var["check"](ctx)
     except Exception as e:  # a broken scenario must not stop the run
         error = "%s\n%s" % (e, traceback.format_exc()[-800:])
+    if judge_on and error is None and os.path.exists(ctx.path(".claude/lore/ledger.json")):
+        import judge as J
+
+        try:
+            vs = J.judge(root)
+            bad = [v for v in vs if any(str(v.get(d)).upper() != "PASS" for d in ("why", "source", "scope"))]
+            checks.append(("judge: every kept note says why, where from, where it applies", not bad,
+                           ["%s why=%s source=%s scope=%s: %s" % (v.get("id"), v.get("why"), v.get("source"), v.get("scope"), v.get("critique")) for v in bad]))
+            log.append("judge: %s" % json.dumps(vs)[:3000])
+        except Exception as e:  # the judge must never crash a run
+            log.append("judge error: %s" % e)
     ok = error is None and checks and all(c[1] for c in checks)
     rec = {
         "scenario": scn["id"], "variant": var["name"], "try": try_no, "plugin": plugin, "ok": bool(ok),
@@ -223,6 +234,7 @@ def main():
     ap.add_argument("--jobs", type=int, default=3)
     ap.add_argument("--baseline", action="store_true", help="run without the plugin")
     ap.add_argument("--keep", action="store_true", help="keep the temp project folders")
+    ap.add_argument("--judge", action="store_true", help="also grade every kept note with an LLM judge")
     args = ap.parse_args()
     wanted = list(SC.SCENARIOS) if args.scenarios == ["ALL"] else args.scenarios
     jobs = []
@@ -236,7 +248,7 @@ def main():
     print("running %d tries (%s) %s plugin" % (len(jobs), ", ".join(wanted), "WITHOUT" if args.baseline else "with"), flush=True)
     recs = []
     with cf.ThreadPoolExecutor(max_workers=args.jobs) as ex:
-        futs = {ex.submit(run_variant, s, v, t, not args.baseline, args.keep): (s["id"], v["name"], t) for s, v, t in jobs}
+        futs = {ex.submit(run_variant, s, v, t, not args.baseline, args.keep, args.judge): (s["id"], v["name"], t) for s, v, t in jobs}
         for f in cf.as_completed(futs):
             r = f.result()
             recs.append(r)
