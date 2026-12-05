@@ -37,7 +37,23 @@ def signature(error: str, root: str = "") -> str:
     lines = [l.strip() for l in (error or "").splitlines() if l.strip()]
     lines = [l for l in lines if not re.match(r"^Exit code \d+$", l) and not re.match(r"^\s*\w+:\s*[|>]-?\s*$", l)
              and not re.match(r"^(?:TAP version|# (?:Subtest|tests|pass|suites|duration)|ok \d+|1\.\.\d+|>)", l)]
-    pick = next((l for l in lines if REAL_ERR.match(l) and len(l.split()) >= 3), None) or next((l for l in lines if REAL_ERR.match(l)), None) or next((l for l in lines if ERR_LINE.search(l) and not re.search(r"[{};]\s*$|=>|\bthrow\b|\breturn\b", l)), lines[0] if lines else "")
+    specific = re.compile(r"(?i)not set|is required|requires|missing|not found|no such|cannot|can't|enoent|no module named|unknown|"
+                          r"invalid|denied|refused|expected|undefined|\w+Error:|Error: ")
+    generic = re.compile(r"(?i)^\W*(?:\d+\s+)?(?:tests?|suites?|subtests?)?\s*(?:failed|failing|fail)\b")
+
+    def rank(l):
+        if re.search(r"[{};]\s*$|=>|\bthrow\b|\breturn\b", l):
+            return 0  # source code echoed in the error
+        if specific.search(l) and not generic.match(l):
+            return 3
+        if REAL_ERR.match(l) and len(l.split()) >= 3:
+            return 2
+        if ERR_LINE.search(l):
+            return 1
+        return 0
+
+    best = max(lines, key=lambda l: (rank(l), -lines.index(l)), default="")
+    pick = best if best and rank(best) > 0 else (lines[0] if lines else "")
     return model.short(secrets.mask(pick, root), 160)
 
 
