@@ -268,3 +268,13 @@ class MissingReasonTest(HookCase):
         code, _ = self.lore("update", "L-0001", "--why", "inferred from ./dev: dependencies come from a pinned lockfile")
         self.assertEqual(code, 0)
         self.assertIn("pinned lockfile", self.read(".claude/lore/LORE.md"))
+
+
+class CodeFixIsNotALessonTest(HookCase):
+    def test_edit_between_failure_and_success(self):
+        self.write("CLAUDE.md", "# App\n")
+        self.commit()
+        self.hook("PostToolUseFailure", tool_name="Bash", tool_input={"command": "npm test"}, error="Exit code 1\nAssertionError: expected 3 got 2")
+        self.hook("PostToolUse", tool_name="Edit", tool_input={"file_path": os.path.join(self.root, "src/a.js")}, tool_response={})
+        out = self.hook("PostToolUse", tool_name="Bash", tool_input={"command": "npm run test:ci"}, tool_response={"stdout": "ok"})
+        self.assertNotIn("learned", self.ctx(out))

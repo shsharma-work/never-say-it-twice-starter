@@ -129,9 +129,12 @@ def on_success(root: str, state: Dict[str, Any], session: str, cmd: str, output:
         return None
     s = _sess(state, session)
     now = time.time()
+    last_edit = s.get("last_edit", 0)
     for f in reversed(s["failures"]):
         if now - f["ts"] > WINDOW or f.get("paired"):
             continue
+        if last_edit > f["ts"]:
+            continue  # files changed since it failed: the fix was probably the code, not the command
         if pairs(f["seg"], seg):
             f["paired"] = True
             return _lesson(root, f["seg"], seg, f["sig"], session)
@@ -174,6 +177,10 @@ def _lesson(root: str, bad: str, good: str, sig: str, session: str) -> Optional[
         e["anchors"] = []
         store.save_ledger(root, ledger)
     return e
+
+
+def note_edit(state: Dict[str, Any], session: str) -> None:
+    _sess(state, session)["last_edit"] = time.time()
 
 
 def known_bad(root: str, ledger: Dict[str, Any], cmd: str) -> Optional[Dict[str, Any]]:

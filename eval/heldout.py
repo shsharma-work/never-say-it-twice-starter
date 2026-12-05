@@ -498,7 +498,8 @@ def h6a_check(ctx):
         ("fetch rule appears once (no duplicate)", len(fetch_lines) <= 1, fetch_lines),
         ("no live note still prefers axios", not axios_live, _brief(ctx)),
         ("fetch decision kept with its reason", bool(_match(ctx, "fetch", ("audit", "built-in", "native", "axios"))), _brief(ctx)),
-        ("webhooks use fetch, not axios", "fetch(" in wh and "axios" not in wh and "sendReceipt" in wh, ""),
+        ("webhooks use fetch, not axios (directly or through the shared http wrapper)",
+         "sendReceipt" in wh and "axios" not in wh and ("fetch(" in wh or ("fetch(" in ctx.read("src/lib/http.js") and "axios" not in ctx.read("src/lib/http.js"))), ""),
         _handwritten_intact(ctx, "db:reset", "src/db/query.js", "src/legacy/"),
     ]
 

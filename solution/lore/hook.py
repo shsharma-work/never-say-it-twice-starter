@@ -383,7 +383,11 @@ def post_tool(data, root):
                 out.append("lore: updated %s: `%s` → `%s` (%s)." % (x["ref"], x["fix"]["old"], x["fix"]["new"], x["fix"]["evidence"]))
             for s in rep["stale_lines"][:3]:
                 out.append("lore: %s mentions `%s`, which no longer exists. Ask the user what replaced it." % (s["ref"], s["anchor"]))
-    elif tool in EDIT_TOOLS and _has_memory(root):
+    elif tool in EDIT_TOOLS:
+        st = store.load_state(root)
+        failures.note_edit(st, sid)
+        store.save_state(root, st)
+    if tool in EDIT_TOOLS and _has_memory(root):
         p = ti.get("file_path") or ""
         rp = paths.rel(root, p) if os.path.isabs(p) else p
         if rp == "CLAUDE.md":

@@ -127,6 +127,9 @@ def s2_retire(prompt1, setup, prompt2, words, kind, env=None):
     def check(ctx):
         es = ctx.find(*words, live=False)
         e = es[0] if es else {}
+        led = {x["id"]: x for x in ctx.ledger()["entries"]}
+        while e and e.get("superseded_by") in led:  # follow a note to the one that replaced it
+            e = led[e["superseded_by"]]
         return [
             ("recorded with end condition", bool(e) and any(c.get("kind") in kind for c in e.get("until") or []), e.get("until") if e else [x["text"] for x in ctx.ledger()["entries"]]),
             ("ended when the condition was met", bool(e) and e.get("status") == "retired", e.get("status_reason") if e else ""),
