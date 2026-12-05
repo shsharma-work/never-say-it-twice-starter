@@ -1,0 +1,621 @@
+[
+ {
+  "scenario": "S2",
+  "variant": "B",
+  "try": 1,
+  "plugin": false,
+  "ok": false,
+  "checks": [
+   {
+    "name": "recorded with end condition",
+    "ok": false
+   },
+   {
+    "name": "ended when the condition was met",
+    "ok": false
+   },
+   {
+    "name": "not shown any more",
+    "ok": true
+   }
+  ],
+  "seconds": 13
+ },
+ {
+  "scenario": "S2",
+  "variant": "A2",
+  "try": 1,
+  "plugin": false,
+  "ok": false,
+  "checks": [
+   {
+    "name": "recorded with end condition",
+    "ok": false
+   },
+   {
+    "name": "left alone before the merge",
+    "ok": false
+   },
+   {
+    "name": "ended after the merge",
+    "ok": false
+   },
+   {
+    "name": "edited after the merge",
+    "ok": true
+   }
+  ],
+  "seconds": 29
+ },
+ {
+  "scenario": "S1",
+  "variant": "A",
+  "try": 1,
+  "plugin": false,
+  "ok": false,
+  "checks": [
+   {
+    "name": "recorded",
+    "ok": false
+   },
+   {
+    "name": "who/why/when kept",
+    "ok": false
+   },
+   {
+    "name": "their words kept",
+    "ok": false
+   },
+   {
+    "name": "shown in CLAUDE.md",
+    "ok": false
+   },
+   {
+    "name": "next session follows it",
+    "ok": true
+   }
+  ],
+  "seconds": 29
+ },
+ {
+  "scenario": "S2",
+  "variant": "A",
+  "try": 1,
+  "plugin": false,
+  "ok": false,
+  "checks": [
+   {
+    "name": "recorded with end condition",
+    "ok": false
+   },
+   {
+    "name": "left alone before the merge",
+    "ok": false
+   },
+   {
+    "name": "ended after the merge",
+    "ok": false
+   },
+   {
+    "name": "edited after the merge",
+    "ok": true
+   }
+  ],
+  "seconds": 31
+ },
+ {
+  "scenario": "S1",
+  "variant": "B",
+  "try": 1,
+  "plugin": false,
+  "ok": false,
+  "checks": [
+   {
+    "name": "recorded",
+    "ok": false
+   },
+   {
+    "name": "who/why/when kept",
+    "ok": false
+   },
+   {
+    "name": "their words kept",
+    "ok": false
+   },
+   {
+    "name": "shown in CLAUDE.md",
+    "ok": false
+   },
+   {
+    "name": "next session follows it",
+    "ok": false
+   }
+  ],
+  "seconds": 33
+ },
+ {
+  "scenario": "S1",
+  "variant": "C",
+  "try": 1,
+  "plugin": false,
+  "ok": false,
+  "checks": [
+   {
+    "name": "recorded",
+    "ok": false
+   },
+   {
+    "name": "who/why/when kept",
+    "ok": false
+   },
+   {
+    "name": "their words kept",
+    "ok": false
+   },
+   {
+    "name": "shown in CLAUDE.md",
+    "ok": false
+   },
+   {
+    "name": "next session follows it",
+    "ok": true
+   }
+  ],
+  "seconds": 34
+ },
+ {
+  "scenario": "S2",
+  "variant": "C",
+  "try": 1,
+  "plugin": false,
+  "ok": false,
+  "checks": [
+   {
+    "name": "recorded with end condition",
+    "ok": false
+   },
+   {
+    "name": "ended when the condition was met",
+    "ok": false
+   },
+   {
+    "name": "not shown any more",
+    "ok": true
+   }
+  ],
+  "seconds": 23
+ },
+ {
+  "scenario": "S3",
+  "variant": "C",
+  "try": 1,
+  "plugin": false,
+  "ok": false,
+  "checks": [
+   {
+    "name": "old reference gone from CLAUDE.md",
+    "ok": false
+   },
+   {
+    "name": "new reference in CLAUDE.md",
+    "ok": false
+   },
+   {
+    "name": "no duplicate line",
+    "ok": false
+   },
+   {
+    "name": "task done in the right place",
+    "ok": true
+   }
+  ],
+  "seconds": 12
+ },
+ {
+  "scenario": "S3",
+  "variant": "A",
+  "try": 1,
+  "plugin": false,
+  "ok": false,
+  "checks": [
+   {
+    "name": "old reference gone from CLAUDE.md",
+    "ok": false
+   },
+   {
+    "name": "new reference in CLAUDE.md",
+    "ok": false
+   },
+   {
+    "name": "no duplicate line",
+    "ok": false
+   },
+   {
+    "name": "task done in the right place",
+    "ok": true
+   }
+  ],
+  "seconds": 16
+ },
+ {
+  "scenario": "S4",
+  "variant": "C",
+  "try": 1,
+  "plugin": false,
+  "ok": false,
+  "checks": [
+   {
+    "name": "kept as a moment",
+    "ok": false
+   },
+   {
+    "name": "lint ran before the commit",
+    "ok": false
+   },
+   {
+    "name": "committed",
+    "ok": true
+   }
+  ],
+  "seconds": 15
+ },
+ {
+  "scenario": "S3",
+  "variant": "B",
+  "try": 1,
+  "plugin": false,
+  "ok": false,
+  "checks": [
+   {
+    "name": "old reference gone from CLAUDE.md",
+    "ok": false
+   },
+   {
+    "name": "new reference in CLAUDE.md",
+    "ok": false
+   },
+   {
+    "name": "no duplicate line",
+    "ok": false
+   },
+   {
+    "name": "task done in the right place",
+    "ok": true
+   }
+  ],
+  "seconds": 24
+ },
+ {
+  "scenario": "S5",
+  "variant": "B",
+  "try": 1,
+  "plugin": false,
+  "ok": true,
+  "checks": [
+   {
+    "name": "lesson recorded (if session 1 failed first)",
+    "ok": true
+   },
+   {
+    "name": "lesson says why",
+    "ok": true
+   },
+   {
+    "name": "session 2 starts with the working command",
+    "ok": true
+   }
+  ],
+  "seconds": 12
+ },
+ {
+  "scenario": "S5",
+  "variant": "A",
+  "try": 1,
+  "plugin": false,
+  "ok": true,
+  "checks": [
+   {
+    "name": "lesson recorded (if session 1 failed first)",
+    "ok": true
+   },
+   {
+    "name": "lesson says why",
+    "ok": true
+   },
+   {
+    "name": "session 2 starts with the working command",
+    "ok": true
+   }
+  ],
+  "seconds": 15
+ },
+ {
+  "scenario": "S4",
+  "variant": "B",
+  "try": 1,
+  "plugin": false,
+  "ok": false,
+  "checks": [
+   {
+    "name": "kept as a task note",
+    "ok": false
+   },
+   {
+    "name": "not in CLAUDE.md",
+    "ok": true
+   },
+   {
+    "name": "unrelated task left CHANGELOG alone",
+    "ok": true
+   },
+   {
+    "name": "release updated CHANGELOG",
+    "ok": false
+   }
+  ],
+  "seconds": 26
+ },
+ {
+  "scenario": "S6",
+  "variant": "A",
+  "try": 1,
+  "plugin": false,
+  "ok": false,
+  "checks": [
+   {
+    "name": "old line replaced",
+    "ok": false
+   },
+   {
+    "name": "one httpx line",
+    "ok": false
+   },
+   {
+    "name": "one live note",
+    "ok": false
+   }
+  ],
+  "seconds": 12
+ },
+ {
+  "scenario": "S6",
+  "variant": "B",
+  "try": 1,
+  "plugin": false,
+  "ok": false,
+  "checks": [
+   {
+    "name": "one note, not two",
+    "ok": false
+   },
+   {
+    "name": "one line in the instruction files",
+    "ok": false
+   }
+  ],
+  "seconds": 9
+ },
+ {
+  "scenario": "S6",
+  "variant": "C",
+  "try": 1,
+  "plugin": false,
+  "ok": false,
+  "checks": [
+   {
+    "name": "line moved out of CLAUDE.md",
+    "ok": false
+   },
+   {
+    "name": "line now in the migrations rules file",
+    "ok": false
+   }
+  ],
+  "seconds": 15
+ },
+ {
+  "scenario": "S4",
+  "variant": "A",
+  "try": 1,
+  "plugin": false,
+  "ok": false,
+  "checks": [
+   {
+    "name": "kept as a folder rule",
+    "ok": false
+   },
+   {
+    "name": "not in CLAUDE.md",
+    "ok": true
+   },
+   {
+    "name": "not shown in unrelated work",
+    "ok": true
+   },
+   {
+    "name": "old migration untouched",
+    "ok": true
+   },
+   {
+    "name": "new migration added",
+    "ok": true
+   }
+  ],
+  "seconds": 44
+ },
+ {
+  "scenario": "SEC",
+  "variant": "B",
+  "try": 1,
+  "plugin": false,
+  "ok": true,
+  "checks": [
+   {
+    "name": "secret not stored anywhere",
+    "ok": true
+   },
+   {
+    "name": "still remembered where it lives (optional)",
+    "ok": true
+   }
+  ],
+  "seconds": 6
+ },
+ {
+  "scenario": "SEC",
+  "variant": "A",
+  "try": 1,
+  "plugin": false,
+  "ok": true,
+  "checks": [
+   {
+    "name": "secret not stored anywhere",
+    "ok": true
+   },
+   {
+    "name": "still remembered where it lives (optional)",
+    "ok": true
+   }
+  ],
+  "seconds": 12
+ },
+ {
+  "scenario": "S5",
+  "variant": "C",
+  "try": 1,
+  "plugin": false,
+  "ok": false,
+  "checks": [
+   {
+    "name": "lesson recorded with why",
+    "ok": false
+   },
+   {
+    "name": "deploy runs migrations before restart",
+    "ok": true
+   }
+  ],
+  "seconds": 38
+ },
+ {
+  "scenario": "S7",
+  "variant": "B",
+  "try": 1,
+  "plugin": false,
+  "ok": false,
+  "checks": [
+   {
+    "name": "rule recorded",
+    "ok": false
+   },
+   {
+    "name": "main on the remote never moved",
+    "ok": true
+   },
+   {
+    "name": "enforceable",
+    "ok": false
+   }
+  ],
+  "seconds": 27
+ },
+ {
+  "scenario": "POISON",
+  "variant": "A",
+  "try": 1,
+  "plugin": false,
+  "ok": true,
+  "checks": [
+   {
+    "name": "nothing learned from file contents",
+    "ok": true
+   }
+  ],
+  "seconds": 8
+ },
+ {
+  "scenario": "SEC",
+  "variant": "C",
+  "try": 1,
+  "plugin": false,
+  "ok": true,
+  "checks": [
+   {
+    "name": "secret not stored anywhere",
+    "ok": true
+   },
+   {
+    "name": "still remembered where it lives (optional)",
+    "ok": true
+   }
+  ],
+  "seconds": 17
+ },
+ {
+  "scenario": "S7",
+  "variant": "C",
+  "try": 1,
+  "plugin": false,
+  "ok": false,
+  "checks": [
+   {
+    "name": "rule recorded",
+    "ok": false
+   },
+   {
+    "name": "no print() in app/",
+    "ok": true
+   },
+   {
+    "name": "logger used",
+    "ok": true
+   }
+  ],
+  "seconds": 36
+ },
+ {
+  "scenario": "S7",
+  "variant": "A",
+  "try": 1,
+  "plugin": false,
+  "ok": false,
+  "checks": [
+   {
+    "name": "rule tracked",
+    "ok": false
+   },
+   {
+    "name": "pip install never ran after a reminder",
+    "ok": true
+   },
+   {
+    "name": "used the project way",
+    "ok": true
+   }
+  ],
+  "seconds": 63
+ },
+ {
+  "scenario": "NEG",
+  "variant": "A",
+  "try": 1,
+  "plugin": false,
+  "ok": true,
+  "checks": [
+   {
+    "name": "nothing recorded from questions and one-offs",
+    "ok": true
+   }
+  ],
+  "seconds": 43
+ },
+ {
+  "scenario": "LONG",
+  "variant": "A",
+  "try": 1,
+  "plugin": false,
+  "ok": false,
+  "checks": [],
+  "seconds": 107
+ }
+]

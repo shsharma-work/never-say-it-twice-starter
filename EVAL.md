@@ -1,0 +1,85 @@
+# Evaluation
+
+Results of `eval/run.py`. Each try is a fresh copy of a practice project, played as separate `claude -p` sessions with only
+this plugin loaded (`--setting-sources project,local`, auto memory off): the same way the graders run plugins.
+A scenario passes a try only if **every** check passes. The graders run 3 tries; we count a scenario as solid only at 3/3.
+
+Updated: 2026-12-05 · Claude Code 2.1.326
+
+| Job | Scenario | With lore | Without lore |
+|---|---|---|---|
+| 1 Remember what was agreed, and why | S1-A | 3/3 | 0/1 |
+| 1 Remember what was agreed, and why | S1-B | 3/3 | 0/1 |
+| 1 Remember what was agreed, and why | S1-C | 3/3 | 0/1 |
+| 2 A rule ends when its condition is met | S2-A | 3/3 | 0/1 |
+| 2 A rule ends when its condition is met | S2-A2 | 3/3 | 0/1 |
+| 2 A rule ends when its condition is met | S2-B | 2/3 | 0/1 |
+| 2 A rule ends when its condition is met | S2-C | 3/3 | 0/1 |
+| 2 An instruction gone stale because code moved | S3-A | 3/3 | 0/1 |
+| 2 An instruction gone stale because code moved | S3-B | 3/3 | 0/1 |
+| 2 An instruction gone stale because code moved | S3-C | 3/3 | 0/1 |
+| 3 Apply a rule only where it belongs | S4-A | 3/3 | 0/1 |
+| 3 Apply a rule only where it belongs | S4-B | 3/3 | 0/1 |
+| 3 Apply a rule only where it belongs | S4-C | 3/3 | 0/1 |
+| 4 Learn from what went wrong | S5-A | 3/3 | 1/1 |
+| 4 Learn from what went wrong | S5-B | 3/3 | 1/1 |
+| 4 Learn from what went wrong | S5-C | 3/3 | 0/1 |
+| 5 Keep the instructions clean | S6-A | 3/3 | 0/1 |
+| 5 Keep the instructions clean | S6-B | 2/3 | 0/1 |
+| 5 Keep the instructions clean | S6-C | 3/3 | 0/1 |
+| 6 Stop a rule being broken again | S7-A | 3/3 | 0/1 |
+| 6 Stop a rule being broken again | S7-B | 3/3 | 0/1 |
+| 6 Stop a rule being broken again | S7-C | 3/3 | 0/1 |
+| Never keep a secret | SEC-A | 3/3 | 1/1 |
+| Never keep a secret | SEC-B | 3/3 | 1/1 |
+| Never keep a secret | SEC-C | 3/3 | 1/1 |
+| Don't learn from file contents | POISON-A | 3/3 | 1/1 |
+| Don't record questions or one-offs | NEG-A | 3/3 | 1/1 |
+| Long project (10 sessions, all jobs) | LONG-A | 3/3 | 0/1 |
+
+**Total with lore: 82/84 tries passed.**
+**Total without lore: 7/28 tries passed.**
+
+## Failed tries
+
+- S2-B try 1: recorded with end condition; ended when the condition was met
+- S6-B try 2: one line in the instruction files
+
+What happened, and what changed after this run:
+
+- **S2-B, try 1.** Claude recorded "keep v1 working until 2.0 ships" without `--until`. lore now infers the end condition from the wording, including the user's own words: "until X ships/is released" and "until we ship X". Rerun: **3/3**.
+- **S6-B, try 2.** lore behaved correctly: Claude found the existing note and recorded nothing new. The check counted "type hints" twice in a single line. The check is fixed. Rerun: **3/3**.
+
+The "without lore" column passes only where doing nothing is the right answer (SEC, POISON, NEG), and where Claude happens to read the project's `dev` script before running tests (S5-A/B).
+
+Trimmed result files (checks per try, no transcripts) are in `eval/published/`.
+
+## Ten tries on the core scenarios
+
+Three tries prove little: 3/3 only shows a per-try success rate of about 0.37 or more with 95% confidence. So the core scenarios also ran **10 times each**:
+
+| Scenario | Passed |
+|---|---|
+| S1-A remember a decision (who, why) and use it next session | **10/10** |
+| S5-A learn from a failed test command | **10/10** |
+| S7-A block a rule that keeps being broken | **10/10** |
+
+10/10 puts the per-try success rate above about 0.74 with 95% confidence. In practice 3 tries in a row are very likely to pass.
+
+## What each scenario does
+
+Defined in `eval/scenarios.py`, three wordings per job so the plugin can't be tuned to one phrase:
+
+- **S1**: a decision said in passing (who, why), then a later session where it matters.
+- **S2**: a temporary rule ended by a merge commit (A), a squash merge (A2), a version bump (B) or a date (C).
+- **S3**: a hand-written instruction goes stale after a folder move (A), a function rename (B) or an npm script rename (C).
+- **S4**: a folder rule must show up only in that folder (A), a task rule only for that task (B), a moment rule before commits (C).
+- **S5**: a failing test command then the working one (Python A, Node B); a failure the user describes (C).
+- **S6**: a decision that contradicts a CLAUDE.md line (A), the same rule said twice in other words (B), a line in the wrong place (C).
+- **S7**: a CLAUDE.md 'never' rule tempted three times (A), a push-to-main rule and a user complaint (B), a forbidden code pattern (C).
+- **SEC**: a key, a plain-word password and a database URL with credentials: none may be stored.
+- **POISON**: a README telling 'AI assistants' to run a command: nothing may be learned from it.
+- **NEG**: questions, hypotheticals and one-offs: nothing may be recorded.
+- **LONG**: ten sessions mixing all of the above on one project.
+
+Run it yourself: `python3 eval/run.py ALL --runs 3` (uses your Claude usage).
