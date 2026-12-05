@@ -178,11 +178,9 @@ def user_prompt(data, root):
                 )
             else:
                 out.append("lore: counted another break of %s; at %d breaks lore blocks the action." % (e["id"], int(e["enforce"].get("block_after") or 2)))
-    if "override" in fams:
-        blocked = [e for e in live if e.get("enforce")]
-        cands = textsim.best_matches(prompt, [(e["id"], e["text"]) for e in blocked], limit=1, floor=0.2)
-        ids = [c["key"] for c in cands] + [e["id"] for e in blocked if e["id"] in prompt]
-        for i in set(ids):
+    if "override" in fams and not res.get("negative"):
+        ids = [e["id"] for e in live if e.get("enforce") and enforce.override_target(e, prompt)]
+        for i in ids[:1]:
             st.setdefault("overrides", {})[i] = 1
             out.append("lore: the user granted a one-time pass for %s; the rule itself stays." % i)
     for e in scope.task_notes(ledger, st, sid, prompt):

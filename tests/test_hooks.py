@@ -206,3 +206,26 @@ class RobustnessTest(HookCase):
         code, out = self.lore("check")
         self.assertEqual(code, 1)
         self.assertIn("not valid", out)
+
+
+class OverrideTest(HookCase):
+    def setUp(self):
+        super().setUp()
+        self.write("CLAUDE.md", "# App\n")
+        self.commit()
+        self.lore("add", "--text", "Never use print() in app/ code; use the logger.", "--why", "Prints break JSON logs.",
+                  "--paths", "app/**", "--forbid-content", "\\bprint\\(", "--level", "block")
+        self.lore("add", "--text", "Never run pip install directly; use ./dev deps.", "--why", "Pinned versions.",
+                  "--forbid-bash", "\\bpip3? install\\b", "--level", "block", "--global", "--distinct")
+
+    def granted(self, prompt):
+        return "one-time pass" in self.ctx(self.hook("UserPromptSubmit", prompt=prompt))
+
+    def test_permissive_sentences_are_not_overrides(self):
+        for p in ("You can use the logger in app/log.py for that.", "It's fine to edit the README.",
+                  "Can you run the tests this time?", "You may want to add a print statement? No, use the logger."):
+            self.assertFalse(self.granted(p), p)
+
+    def test_explicit_override_naming_the_thing(self):
+        self.assertTrue(self.granted("Go ahead and run pip install rich this time, I know the rule."))
+        self.assertFalse(self.granted("Go ahead and do it this time."))  # names nothing

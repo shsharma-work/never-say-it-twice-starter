@@ -85,6 +85,27 @@ def match(root: str, e: Dict[str, Any], tool: str, ti: Dict[str, Any]) -> Option
     return None
 
 
+def forbidden_words(e: Dict[str, Any]) -> List[str]:
+    """Plain words naming what a rule forbids (e.g. ['pip', 'install'], ['legacy', 'billing'])."""
+    enf = e.get("enforce") or {}
+    src = " ".join(x for x in (enf.get("bash"), enf.get("path"), enf.get("content")) if x)
+    words = [w.lower() for w in re.findall(r"[A-Za-z][A-Za-z_-]{2,}", src.replace("\\b", " ").replace("\\s", " "))]
+    out = []
+    for w in words:
+        if w not in out and w not in ("py", "md", "js", "ts", "json"):
+            out.append(w)
+    return out[:3]
+
+
+def override_target(e: Dict[str, Any], prompt: str) -> bool:
+    """The user's override must name the forbidden thing (or the rule id), not just sound permissive."""
+    if e["id"].lower() in prompt.lower():
+        return True
+    words = forbidden_words(e)
+    p = prompt.lower()
+    return bool(words) and all(re.search(r"\b%s" % re.escape(w), p) for w in words[:2])
+
+
 def level_now(e: Dict[str, Any]) -> str:
     enf = e.get("enforce") or {}
     if enf.get("level") == "block":

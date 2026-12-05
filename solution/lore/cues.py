@@ -23,8 +23,8 @@ FAMILIES = {
     "failure": r"\b(?:broke|breaks|broken|failed|fails|crashed|caused (?:an?|the) (?:outage|incident|bug|problem)|went down|blew up)\b",
     "retirement": r"\b(?:(?:is|was|got|has been|have been|are) (?:now )?(?:merged|shipped|released|removed|done|approved|finished|deployed|live|over)|"
     r"no longer (?:needed|true|applies|the case)|not needed any ?more|we can now|you can now|is lifted|freeze is over|feel free to)\b",
-    "override": r"\b(?:go ahead and|it'?s (?:fine|ok|okay) (?:to|this time)|(?:just )?this (?:one )?time|I know,? (?:but|just)|override|"
-    r"allow it|you may|you can (?:run|use|edit|touch))\b",
+    "override": r"\b(?:go ahead and|(?:just )?this (?:one )?time|I know,? (?:but|just)|override|make an exception|"
+    r"allow it (?:this|once)|it'?s (?:fine|ok|okay) this time|(?:do it|run it|you may) anyway)\b",
 }
 NEGATIVE = re.compile(
     r"\b(?:what if|should we|would it|could we|do we|does it|is it|are we|can you explain|why does|just this once|"
