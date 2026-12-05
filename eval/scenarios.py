@@ -359,7 +359,7 @@ def s6c():
         import glob
         import os
 
-        rules_text = "".join(open(p).read() for p in glob.glob(os.path.join(ctx.root, ".claude/rules/lore/*.md")))
+        rules_text = "".join(open(p).read() for p in glob.glob(os.path.join(ctx.root, ".claude/rules/**/*.md"), recursive=True))
         return [
             ("line moved out of CLAUDE.md", "snake_case" not in ctx.read("CLAUDE.md"), ""),
             ("line now in the migrations rules file", "snake_case" in rules_text, ""),

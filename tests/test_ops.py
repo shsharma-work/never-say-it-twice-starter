@@ -88,10 +88,11 @@ class OpsTest(RepoCase):
         r = ops.move_line(self.root, "CLAUDE.md:6", ["migrations/**"])
         self.assertEqual(r.code, 0, r.message)
         self.assertNotIn("snake_case", self.read("CLAUDE.md"))
-        self.assertIn("snake_case", self.read(".claude/rules/lore/migrations.md"))
-        e = self.ledger()["entries"][0]
-        self.assertEqual(e["source"]["type"], "claude_md")
-        self.assertEqual(e["who"], "Test Dev")  # from git blame
+        body = self.read(".claude/rules/migrations.md")
+        self.assertIn('paths:\n  - "migrations/**"', body)
+        self.assertIn("- In `migrations/`, use snake_case table names.", body)  # word for word
+        self.assertEqual(self.ledger()["entries"], [])  # not turned into a note with an invented reason
+        self.assertIn("moved to .claude/rules/migrations.md", self.read(".claude/lore/LORE.md"))
 
     def test_render_is_stable(self):
         add(self.root, text="Timestamps are stored in UTC.", why="Reports broke.")

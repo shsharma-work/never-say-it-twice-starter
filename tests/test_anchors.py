@@ -77,7 +77,7 @@ class AutoFixTest(RepoCase):
         self.assertIn("`conf/settings.yaml`", cm)
         self.assertNotIn("config/settings.yaml", cm)
         self.assertNotIn("snake_case", cm)
-        self.assertIn("snake_case", self.read(".claude/rules/lore/migrations.md"))
+        self.assertIn("snake_case", self.read(".claude/rules/migrations.md"))
         self.assertIn("docs/new.md", cm)  # never existed: left alone
         self.assertEqual(len(rep["line_fixed"]), 1)
         self.assertEqual(len(rep["moved"]), 1)

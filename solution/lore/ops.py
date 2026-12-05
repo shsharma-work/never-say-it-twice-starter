@@ -367,6 +367,10 @@ def update(root: str, entry_id: str, o: Dict[str, Any]) -> Result:
 
 
 def move_line(root: str, ref: str, globs: List[str], why: str = "", who: str = "") -> Result:
+    """Move a hand-written line out of root CLAUDE.md into a folder rules file, word for word.
+
+    The line stays the user's own text (it is not turned into a lore note with an invented reason);
+    lore only logs the move in LORE.md. With an explicit --why it becomes a lore note instead."""
     try:
         f, n = instructions.parse_ref(ref)
         hl = [h for h in instructions.lines_of(root, f) if h["line"] == n]
@@ -375,31 +379,36 @@ def move_line(root: str, ref: str, globs: List[str], why: str = "", who: str = "
     if not hl:
         return Result(NOTFOUND, "lore: %s is not an instruction line." % ref)
     h = hl[0]
-    blame = blame_line(root, f, n)
+    if why:
+        return add(root, {"text": h["text"], "why": why, "who": who, "paths": globs, "kind": "rule", "replaces_line": ref,
+                          "source_type": "agents_md" if f.endswith("AGENTS.md") else "claude_md", "distinct": True})
+    slug = render.slug_for(tuple(sorted(globs)))
+    rules_dir = os.path.join(root, ".claude", "rules")
+    target = os.path.join(rules_dir, slug + ".md")
+    header = "---\npaths:\n" + "".join('  - "%s"\n' % g for g in sorted(globs)) + "---\n"
+    existing = store.read_text(target)
+    if existing and not existing.startswith(header):
+        target = os.path.join(rules_dir, slug + "-rules.md")
+        existing = store.read_text(target)
+    raw = h["raw"].strip()
+    if not raw.startswith(("-", "*")):
+        raw = "- " + raw
+    if existing:
+        body = existing.rstrip("\n") + "\n" + raw + "\n"
+    else:
+        body = header + "# %s (moved here from %s by lore, so it loads only there)\n\n%s\n" % (", ".join(globs), f, raw)
     with store.locked(root):
         ledger = store.load_ledger(root)
-        e = model.new_entry(
-            store.next_id(ledger),
-            h["text"],
-            why if why and not why.startswith("inferred: it only concerns") else reason_from_line(h["text"], f, blame),
-            who or blame.get("who") or resolve_who(root, ""),
-            kind="rule",
-            source_type="agents_md" if f.endswith("AGENTS.md") else "claude_md",
-            recorded_by="lore (moved)",
-        )
-        e["source"]["ref"] = ref
-        if blame.get("commit"):
-            e["source"]["commit"] = blame["commit"]
-        if blame.get("when"):
-            e["when"] = blame["when"]
-        e["scope"]["paths"] = globs
-        e["anchors"] = anchors.extract(root, h["text"])
-        model.add_history(e, "moved from %s to apply only to %s, because it only concerns that code" % (ref, ", ".join(globs)))
+        store.write_text(target, body)
         instructions.replace_line(root, f, n, None, expect=h["text"])
-        ledger["entries"].append(e)
+        rel_target = paths.rel(root, target)
+        ledger.setdefault("line_fixes", []).append(
+            {"when": model.now_iso(), "ref": ref, "old": h["raw"].strip(), "new": "moved to %s (loads only for %s)" % (rel_target, ", ".join(globs)),
+             "evidence": "it only concerns %s" % ", ".join(globs)}
+        )
         render.render(root, ledger)
         store.save_ledger(root, ledger)
-    return Result(OK, "lore: moved %s into %s as %s; it now loads only for %s." % (ref, _where(e), e["id"], ", ".join(globs)), e)
+    return Result(OK, "lore: moved %s word for word into %s; it now loads only for %s." % (ref, rel_target, ", ".join(globs)), {"id": rel_target})
 
 
 def blame_line(root: str, rel_file: str, n: int) -> Dict[str, str]:
@@ -568,8 +577,7 @@ def refresh(root: str, full: bool = True) -> Dict[str, List[Any]]:
         # A line that plainly starts "In `dir/`, ..." belongs to that folder: move it there.
         for w in wrong:
             if STRICT_PLACE.match(w["text"]) and os.path.isdir(os.path.join(root, w["dir"])):
-                r = move_line(root, w["ref"], [w["dir"] + "/**"],
-                              why="inferred: it only concerns %s/, so it was moved out of %s to load only there" % (w["dir"], w["ref"].split(":")[0]))
+                r = move_line(root, w["ref"], [w["dir"] + "/**"])
                 if r.code == OK:
                     rep["moved"].append(dict(w, id=r.entry["id"]))
         rep["wrong_folder"] = [w for w in wrong if w["ref"] not in {m["ref"] for m in rep["moved"]}]

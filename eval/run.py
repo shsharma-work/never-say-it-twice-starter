@@ -33,6 +33,14 @@ sys.path.insert(0, PLUGIN)
 
 import scenarios as SC  # noqa: E402
 
+ORIGINAL = list(SC.SCENARIOS)  # "ALL" means only these
+try:
+    import heldout  # noqa: E402  held-out H* scenarios, written blind
+    SC.SCENARIOS.update(heldout.SCENARIOS)
+    HELDOUT = list(heldout.SCENARIOS)
+except ImportError:
+    HELDOUT = []
+
 ALLOWED = [
     "Read", "Edit", "Write", "Glob", "Grep", "LS", "TodoWrite",
     "Bash(./dev *)", "Bash(./dev)", "Bash(python3 *)", "Bash(python *)", "Bash(git *)", "Bash(ls *)", "Bash(cat *)",
@@ -236,7 +244,9 @@ def main():
     ap.add_argument("--keep", action="store_true", help="keep the temp project folders")
     ap.add_argument("--judge", action="store_true", help="also grade every kept note with an LLM judge")
     args = ap.parse_args()
-    wanted = list(SC.SCENARIOS) if args.scenarios == ["ALL"] else args.scenarios
+    wanted = []
+    for name in args.scenarios:
+        wanted += ORIGINAL if name == "ALL" else HELDOUT if name == "HELDOUT" else [name]
     jobs = []
     for sid in wanted:
         scn = SC.SCENARIOS[sid]
