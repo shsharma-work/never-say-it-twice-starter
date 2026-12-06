@@ -100,7 +100,7 @@ def session_start(data, root):
         parts.append("Blocked by lore (broken before): " + "; ".join("%s %s" % (e["id"], model.short(e["text"], 60)) for e in blocked[:5]) + ".")
     parts.append(
         "When the user states a lasting decision, rule, owner, deadline or correction, record it with `lore add` "
-        "(the remember skill has the fields); run it as its own command, not chained with && or ;. Session %s." % random.randint(1000, 9999)
+        "(the remember skill has the fields; --why is what breaks if the rule is ignored); run it as its own command, not chained with && or ;. Session %s." % random.randint(1000, 9999)
     )
     emit_context("SessionStart", "\n".join(parts))
 
@@ -161,7 +161,7 @@ def user_prompt(data, root):
         kind = "a failure and its cause" if "failure" in fams and "correction" not in fams else "a lasting project decision or rule"
         out.append(
             "lore: the user's message looks like %s (%s).%s If it is meant to last beyond this task, record it before continuing: "
-            "`lore add --text \"<the rule, one sentence>\" --why \"<their reason: what goes wrong without it>\" --who \"<names they mentioned>\"` plus the narrowest scope "
+            "`lore add --text \"<the rule, one sentence>\" --why \"<their reason, as the consequence: what breaks if it is ignored>\" --who \"<names they mentioned>\"` plus the narrowest scope "
             "(--paths for a folder, --tasks for a kind of task, --on for a moment like 'Bash(git commit*)'), --until if it is temporary, and "
             "--forbid-bash/--forbid-path if it forbids an action. Use --kind lesson for what broke and why. %s"
             "Run lore as its own command (not chained with && or ;) so it never needs approval." % (kind, ", ".join('"%s"' % p for p in res["phrases"][:3]), similar,
@@ -223,11 +223,10 @@ def _ask_missing_reasons(root):
     lines = "; ".join('%s "%s"' % (e["id"], model.short(e["text"], 70)) for e in need[:3])
     print(json.dumps({
         "decision": "block",
-        "reason": "lore: these project rules were written without a reason: %s. Before finishing, look at the project "
-                  "(scripts, config, code, git log) and record the most likely reason for each with "
-                  "`lore update <id> --why \"inferred from <what you looked at>: <reason>\"`. If nothing in the project "
-                  "explains it, give the usual reason teams have for such a rule as "
-                  "`--why \"inferred (common practice): <reason>\"`. lore asks about each rule only once." % lines,
+        "reason": "lore: these project rules were written without a reason: %s. Before finishing, record for each what "
+                  "goes wrong if it is ignored (the concrete consequence, not the rule again), using what the project shows "
+                  "(scripts, config, code, git log): `lore update <id> --why \"inferred: <what breaks if it is ignored>\"`. "
+                  "lore asks about each rule only once." % lines,
     }))
     return True
 
@@ -380,7 +379,11 @@ def post_tool(data, root):
         les = failures.on_success(root, st, sid, cmd, output)
         store.save_state(root, st)
         if les:
-            out.append("lore: learned %s: %s Why: %s It is in CLAUDE.md for next time." % (les["id"], les["text"], les["why"]))
+            msg = "lore: learned %s: %s Why: %s It is in CLAUDE.md for next time." % (les["id"], les["text"], les["why"])
+            if failures.generic_reason(les["why"]):
+                msg += (" The recorded error is generic; if you know the real cause, replace it: `lore update %s --why "
+                        "\"<the command> fails here because <cause>\"`." % les["id"])
+            out.append(msg)
         if not _has_memory(root):
             emit_context("PostToolUse", "\n".join(out))
             return

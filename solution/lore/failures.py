@@ -197,6 +197,12 @@ def _lesson(root: str, bad: str, good: str, sig: str, session: str) -> Optional[
     return e
 
 
+def generic_reason(why: str) -> bool:
+    """True when a lesson's reason is only a generic failure line ('test failed', '# fail 2', 'Exit code 1')."""
+    tail = (why or "").split("with:", 1)[-1].strip().strip("`").lower()
+    return not tail or bool(re.match(r"^(?:[#✖\s]*)?(?:\d+\s+)?(?:tests?\s+)?(?:failed|fail(?:ing)?|exit code \d+|a non-zero exit|error)(?:\s+\d+)?\W*$", tail))
+
+
 def note_edit(state: Dict[str, Any], session: str) -> None:
     _sess(state, session)["last_edit"] = time.time()
 

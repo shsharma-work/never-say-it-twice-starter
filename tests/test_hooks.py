@@ -263,7 +263,7 @@ class MissingReasonTest(HookCase):
         self.hook("SessionStart", source="startup")
         out = self.hook("Stop", stop_hook_active=False)
         self.assertEqual(out["decision"], "block")
-        self.assertIn("inferred from", out["reason"])
+        self.assertIn("what breaks if it is ignored", out["reason"])
         self.assertIsNone(self.hook("Stop", stop_hook_active=False))  # never twice
         out = self.hook("PreToolUse", tool_name="Bash", tool_input={"command": "pip install x"})
         self.assertNotIn("no written reason", self.ctx(out))  # already asked once

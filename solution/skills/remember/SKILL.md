@@ -16,7 +16,7 @@ lore add --text "<the note, one sentence>" --why "<their reason>" --who "<names>
 ```
 
 - `--text`: one plain sentence a newcomer would understand. Keep names of files, commands and libraries in backticks.
-- `--why`: **why the rule exists**: what goes wrong without it. Use the reason the user gave, in their words. If they gave none, write the most likely consequence as `inferred: …`; ask only if you can't tell. "The user asked", "it's a rule" or the rule restated is not a reason (lore rejects those).
+- `--why`: **why the rule exists**: what goes wrong without it. Use the reason the user gave, in their words. If they gave none, write the most likely consequence as `inferred: …`; ask only if you can't tell. "The user asked", "it's a rule" or the rule restated is not a reason (lore rejects those). A good reason names the consequence: what breaks, leaks, drifts or costs time if the rule is ignored.
 - `--who`: the people named ("Priya", "Sam and the user"). Write "user" for the person you're talking to; lore fills in their name.
 - **Scope: pick the narrowest that fits.**
   - `--paths "legacy/**"`: only matters in a folder or file type. It shows up only when that code is touched.
@@ -55,7 +55,7 @@ Other commands:
 3. "We went with Postgres over MySQL, Omar's call, we need JSONB."
    → `--text "Use Postgres, not MySQL." --why "We need JSONB." --who "Omar" --global`
 4. "In migrations/, never edit an existing migration; add a new one."
-   → `--paths "migrations/**" --forbid-path "migrations/*" --why "inferred: applied migrations must not change"` (or ask why)
+   → `--paths "migrations/**" --forbid-path "migrations/*" --why "inferred: changing a migration that already ran leaves those databases out of step with the code"` (or ask why)
 5. "Before every commit run make lint, CI rejects lint errors."
    → `--on "Bash(git commit*)" --why "CI rejects lint errors."`
 6. "Last deploy broke because we restarted before running migrations."
