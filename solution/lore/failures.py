@@ -175,7 +175,7 @@ def _lesson(root: str, bad: str, good: str, sig: str, session: str) -> Optional[
                 e["status"], e["status_reason"] = "superseded", "a newer fix was found"
     o = {
         "text": "Use `%s` instead of `%s` in this project." % (good, bad),
-        "why": "`%s` fails here with: %s" % (bad, sig or "a non-zero exit"),
+        "why": _why_for(root, bad, good, sig),
         "who": "observed by lore",
         "kind": "lesson",
         "source_type": "failure",
@@ -195,6 +195,33 @@ def _lesson(root: str, bad: str, good: str, sig: str, session: str) -> Optional[
         e["anchors"] = []
         store.save_ledger(root, ledger)
     return e
+
+
+def _script_body(root: str, seg: str) -> Optional[str]:
+    """What a package script really runs: 'npm test' / 'npm run test:ci' -> its command in package.json."""
+    import json
+    import os
+
+    m = re.match(r"^(?:\S+=\S+\s+)*(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?([\w:.-]+)\s*$", seg.strip())
+    if not m:
+        return None
+    try:
+        scripts = json.load(open(os.path.join(root, "package.json"))).get("scripts") or {}
+    except (OSError, ValueError):
+        return None
+    body = scripts.get(m.group(1))
+    return secrets.mask(body, root) if body else None
+
+
+def _why_for(root: str, bad: str, good: str, sig: str) -> str:
+    why = "`%s` fails here with: %s" % (bad, sig or "a non-zero exit")
+    if generic_reason(why):
+        b, g = _script_body(root, bad), _script_body(root, good)
+        if b and g and b != g:
+            why += "; `%s` runs `%s`, while `%s` runs `%s`" % (bad, model.short(b, 80), good, model.short(g, 80))
+        elif bad.split()[:1] != good.split()[:1] or any("=" in w for w in good.split()[:2]):
+            why += "; `%s` works instead" % good
+    return why
 
 
 def generic_reason(why: str) -> bool:
