@@ -48,7 +48,8 @@ class OpsTest(RepoCase):
         self.assertEqual(r.code, 0, r.message)
         body = self.read(".claude/rules/lore/legacy.md")
         self.assertIn('paths:\n  - "legacy/**"', body)
-        self.assertIn("(Sam, ", body)
+        for field in ("who: Sam, ", "from: said in a Claude Code session", "applies: legacy/**", "ends: "):
+            self.assertIn(field, body)
         self.assertNotIn("legacy/billing.py", self.read("CLAUDE.md").split("<!-- lore:start -->")[-1])
 
     def test_duplicate_is_noop(self):
@@ -173,7 +174,6 @@ class ReasonTest(RepoCase):
         self.assertEqual(ops.reason_from_line("Use UTC because reports broke across timezones.", "CLAUDE.md", {}), "reports broke across timezones")
         r = ops.reason_from_line("Never run `pip install` directly.", "CLAUDE.md", {"who": "Sam", "when": "2026-11-02T00:00:00Z"})
         self.assertIn("no reason written in CLAUDE.md", r)
-        self.assertIn("Sam on 2026-11-02", r)
 
 
 class UntilWordsTest(RepoCase):

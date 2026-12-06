@@ -18,14 +18,21 @@ class Result:
 REASON = re.compile(r"(?i)(?:\bbecause\b|\bsince\b|\bso that\b|\botherwise\b|\bas\b(?= it| they| we| the)|[;:—-]\s*(?=it |they |this |that |we ))\s*(.+)$")
 
 
+def split_reason(line: str) -> Tuple[str, Optional[str]]:
+    """'Never run X; it bypasses the lockfile.' -> ('Never run X.', 'it bypasses the lockfile')."""
+    m = REASON.search(line or "")
+    if m and len(m.group(1).split()) >= 3:
+        rule = line[: m.start()].rstrip(" ;:,—-") or line
+        return model.with_period(rule.strip()), m.group(1).strip().rstrip(".")
+    return line, None
+
+
 def reason_from_line(line: str, f: str, blame: Dict[str, str]) -> str:
     """The reason a hand-written line gives for itself, or an honest note that none was written."""
     m = REASON.search(line or "")
     if m and len(m.group(1).split()) >= 3:
         return m.group(1).strip().rstrip(".")
-    who = blame.get("who")
-    when = (blame.get("when") or "")[:10]
-    return "no reason written in %s%s; ask the user if it matters" % (f, (" (added by %s%s)" % (who, " on " + when if when else "")) if who else "")
+    return "no reason written in %s yet" % f
 
 
 def resolve_who(root: str, who: str) -> str:

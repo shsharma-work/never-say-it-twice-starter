@@ -20,26 +20,36 @@ BLOCK_END = "<!-- lore:end -->"
 BLOCK_BUDGET = 40
 
 
+def short_source(e: Dict[str, Any]) -> str:
+    """Where a note came from, in a few words."""
+    src = e.get("source") or {}
+    t = src.get("type")
+    if t == "failure":
+        cmds = src.get("commands") or []
+        return "a failed command, then one that worked" if not cmds else " then ".join(c.replace("failed: ", "`").replace("worked: ", "`") + "`" for c in cmds[:2]).replace("`` ", "`")
+    if t in ("claude_md", "agents_md"):
+        return "written in %s" % (src.get("ref") or ("AGENTS.md" if t == "agents_md" else "CLAUDE.md"))
+    if t == "correction":
+        return "the user correcting Claude"
+    return "said in a Claude Code session"
+
+
 def line_for(e: Dict[str, Any], with_scope: bool = True) -> str:
-    """The one-line form of a note, the same everywhere it appears."""
+    """The one-line form of a note, the same everywhere it appears. It carries everything a reader
+    needs without opening LORE.md: the rule, why, who and when, where it came from, where it
+    applies, and when it ends."""
     text = model.with_period(e["text"])
-    why = e.get("why", "").strip()
-    meta = ["%s, %s" % (e.get("who", "?"), model.date_of(e))]
-    if with_scope:
-        meta.append("applies: " + model.applies_text(e))
+    why = model.with_period(e.get("why", "").strip()).rstrip(".")
+    meta = ["who: %s, %s" % (e.get("who", "?"), model.date_of(e)), "from: " + short_source(e), "applies: " + model.applies_text(e)]
     u = model.until_text(e)
-    if u:
-        meta.append("until: " + u)
+    meta.append("ends: " + (u if u else "when replaced or retired"))
     enf = e.get("enforce") or {}
     if enf:
-        if enf.get("level") == "block":
-            meta.append("blocked after %d breaks" % len(e.get("strikes") or []))
-        else:
-            meta.append("enforced")
+        meta.append("blocked after %d breaks" % len(e.get("strikes") or []) if enf.get("level") == "block" else "enforced: reminder, then block")
     if e.get("status") == "suspect":
         meta.append("needs checking: " + (e.get("status_reason") or "may be stale"))
     meta.append(e["id"])
-    return "- %s Why: %s (%s)" % (text, model.with_period(why).rstrip("."), " · ".join(meta))
+    return "- %s Why: %s. (%s)" % (text, why, " · ".join(meta))
 
 
 def _block(entries: List[Dict[str, Any]]) -> str:
@@ -82,7 +92,7 @@ def _rules_file(globs: Tuple[str, ...], entries: List[Dict[str, Any]]) -> str:
     out = ["---", "paths:"]
     out += ['  - "%s"' % g for g in globs]
     out += ["---", "# Notes for %s (kept by lore)" % ", ".join(globs), ""]
-    out += [line_for(e, with_scope=False) for e in entries]
+    out += [line_for(e) for e in entries]
     out.append("")
     out.append("Full record: `.claude/lore/LORE.md`.")
     return "\n".join(out) + "\n"

@@ -278,6 +278,7 @@ def correction_strike(root: str, prompt: str, session: str) -> List[Dict[str, An
 
 # ---------------------------------------------------------------- adopting hand-written rules
 
+LORE_LINE = re.compile(r"\bL-\d{4}\)\s*$")
 NEVER_LINE = re.compile(r"\b(?:never|don'?t|do not|avoid|must not|mustn'?t|no)\b", re.I)
 BACKTICK = re.compile(r"`([^`\n]+)`")
 EDIT_VERB = re.compile(r"\b(?:edit|touch|modify|change|write to|commit to|update)\b", re.I)
@@ -322,17 +323,18 @@ def adopt_lines(root: str, ledger: Dict[str, Any]) -> List[Dict[str, Any]]:
     for f in ("CLAUDE.md", "AGENTS.md", ".claude/CLAUDE.md"):
         for h in instructions.lines_of(root, f) if os.path.exists(os.path.join(root, f)) else []:
             key = " ".join(h["text"].split())
-            if key in adopted:
-                continue
+            if key in adopted or LORE_LINE.search(h["raw"]):
+                continue  # already adopted, or a line lore itself wrote
             spec = _adoptable(h["text"], root)
             if not spec:
                 continue
             adopted.append(key)
             blame = ops.blame_line(root, f, h["line"])
+            rule, reason = ops.split_reason(h["text"])
             e = model.new_entry(
                 store.next_id(ledger),
-                h["text"],
-                ops.reason_from_line(h["text"], f, blame),
+                rule if reason else h["text"],
+                reason or ops.reason_from_line(h["text"], f, blame),
                 blame.get("who") or "a project maintainer (%s)" % f,
                 kind="rule",
                 source_type="agents_md" if f.endswith("AGENTS.md") else "claude_md",
@@ -343,14 +345,16 @@ def adopt_lines(root: str, ledger: Dict[str, Any]) -> List[Dict[str, Any]]:
             e["source"]["ref"] = "%s:%d" % (f, h["line"])
             if blame.get("commit"):
                 e["source"]["commit"] = blame["commit"]
-            e["shadow_of"] = {"file": f, "text": h["raw"]}
+            # Rewritten in place in lore's format, so the line itself says why, who, when, where from,
+            # where it applies and when it ends (a reader of CLAUDE.md alone sees the full record).
+            e["placement"] = {"file": f, "text": h["raw"]}
             e["enforce"] = {"bash": spec.get("bash"), "path": spec.get("path"), "content": None, "level": "remind", "block_after": 2}
             model.add_history(e, "adopted from %s:%d to enforce it" % (f, h["line"]))
             ledger["entries"].append(e)
             out.append(e)
-    # A shadowed line that was deleted or changed by hand ends its note.
+    # An adopted line that was deleted or changed by hand ends its note.
     for e in ledger["entries"]:
-        sh = e.get("shadow_of")
+        sh = e.get("shadow_of") or (e.get("placement") if str(e.get("recorded_by", "")).startswith("lore (adopted") else None)
         if sh and model.is_live(e) and instructions.find_line(root, sh["file"], sh["text"]) is None:
             e["status"], e["status_reason"] = "retired", "the line in %s was changed or removed" % sh["file"]
             model.add_history(e, e["status_reason"])

@@ -46,9 +46,18 @@ def notes_text(root):
     from lore import render  # the same text that lands in CLAUDE.md / rules files / LORE.md
 
     blocks = []
+    rendered_only = os.environ.get("LORE_JUDGE_RENDERED") == "1"
     for e in live:
-        md = "\n".join(render._entry_md(e))
-        blocks.append("--- %s ---\nAs shown to Claude: %s\nFull record:\n%s" % (e["id"], render.line_for(e), md))
+        if e.get("shadow_of"):
+            # a hand-written line lore only enforces: the judge sees it as written, plus lore's record of it
+            shown = e["shadow_of"].get("text", "").strip()
+        else:
+            shown = render.line_for(e)
+        if rendered_only:
+            blocks.append("--- %s ---\n%s" % (e["id"], shown))
+        else:
+            md = "\n".join(render._entry_md(e))
+            blocks.append("--- %s ---\nAs shown to Claude: %s\nFull record:\n%s" % (e["id"], shown, md))
     return live, "\n\n".join(blocks)
 
 
