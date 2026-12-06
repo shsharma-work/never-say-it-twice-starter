@@ -160,6 +160,15 @@ def _strike(e: Dict[str, Any], what: str, how: str, session: str) -> None:
     e.setdefault("strikes", []).append({"when": model.now_iso(), "session": session, "what": model.short(what, 120), "how": how})
 
 
+def _ask_reason(e: Dict[str, Any]) -> str:
+    """When a rule without a written reason comes up, ask for one right there (once)."""
+    if not str(e.get("why", "")).startswith("no reason written") or e.get("why_asked"):
+        return ""
+    e["why_asked"] = model.now_iso()
+    return (" This rule has no written reason; if the project shows why (scripts, config, history), record it with "
+            "`lore update %s --why \"inferred from <what you saw>: <reason>\"`." % e["id"])
+
+
 def deny_reason(e: Dict[str, Any], what: str) -> str:
     n = len(e.get("strikes") or [])
     alt = ""
@@ -180,7 +189,7 @@ def deny_reason(e: Dict[str, Any], what: str) -> str:
             "; ".join(model.short(s.get("what", ""), 40) for s in (e.get("strikes") or [])[-3:]),
             alt,
             e["id"],
-        )
+        ) + _ask_reason(e)
     )
 
 
@@ -224,6 +233,7 @@ def check_tool(root: str, tool: str, ti: Dict[str, Any], session: str, state: Di
                         len(e["strikes"]),
                         "next time it is blocked." if left <= 1 else "it is blocked after %d more." % left,
                     )
+                    + _ask_reason(e)
                 )
                 changed = True
         if changed:

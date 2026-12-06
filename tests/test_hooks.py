@@ -257,14 +257,14 @@ class InferForbidTest(HookCase):
 
 
 class MissingReasonTest(HookCase):
-    def test_asks_once_per_note(self):
+    def test_asks_only_when_the_rule_comes_up_and_only_once(self):
         self.write("CLAUDE.md", "# App\n\n- Never run `pip install` directly; use `./dev deps`.\n")
         self.commit()
         self.hook("SessionStart", source="startup")
-        out = self.hook("Stop", stop_hook_active=False)
-        self.assertEqual(out["decision"], "block")
-        self.assertIn("inferred from", out["reason"])
-        self.assertIsNone(self.hook("Stop", stop_hook_active=False))  # never twice
+        self.assertIsNone(self.hook("Stop", stop_hook_active=False))  # rule never came up: no extra turn
+        out = self.hook("PreToolUse", tool_name="Bash", tool_input={"command": "pip install x"})
+        self.assertIn("no written reason", self.ctx(out))  # asked right where it matters
+        self.assertIsNone(self.hook("Stop", stop_hook_active=False))  # and never again
         code, _ = self.lore("update", "L-0001", "--why", "inferred from ./dev: dependencies come from a pinned lockfile")
         self.assertEqual(code, 0)
         self.assertIn("pinned lockfile", self.read(".claude/lore/LORE.md"))

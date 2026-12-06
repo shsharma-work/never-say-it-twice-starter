@@ -66,6 +66,13 @@ IMPERATIVE = re.compile(
 )
 
 
+# Chatter that is never a lasting rule: status updates, thanks, apologies, jokes.
+CHATTER = re.compile(
+    r"(?i)^\s*(?:thanks|thank you|thx|ty|lol|haha|nice|great|cool|good catch|sorry|oops|my bad|brb|heading|i'?m (?:heading|off|back)|"
+    r"back from|lgtm|looks good|perfect|awesome|ok(?:ay)? thanks|never ?mind)\b|\b(?:typo|i meant)\b"
+)
+
+
 def detect(prompt: str) -> Dict[str, Any]:
     text = CODE_BLOCK.sub(" ", prompt or "").strip()
     res: Dict[str, Any] = {"families": [], "strength": None, "phrases": []}
@@ -102,7 +109,7 @@ def detect(prompt: str) -> Dict[str, Any]:
         res["strength"] = "weak"
     elif d and not neg and not (imperative and AMBIGUOUS.search(text) and not statement):
         res["strength"] = "weak"
-    elif statement and not neg and not imperative:
+    elif statement and not neg and not imperative and not CHATTER.search(text):
         res["strength"] = "weak"  # a plain statement about the project: Claude decides
     res["negative"] = neg
     res["imperative"] = imperative

@@ -211,8 +211,9 @@ def _ask_missing_reasons(root):
         return False
     with store.locked(root):
         ledger = store.load_ledger(root)
+        # Only rules that actually came up (broken, blocked or shown) are worth a question; the rest wait.
         need = [e for e in ledger["entries"] if model.is_live(e) and str(e.get("why", "")).startswith("no reason written")
-                and not e.get("why_asked")]
+                and not e.get("why_asked") and (e.get("strikes") or e.get("last_relevant"))]
         if not need:
             return False
         for e in need[:3]:
