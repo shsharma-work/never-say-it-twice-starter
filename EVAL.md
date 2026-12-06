@@ -157,3 +157,20 @@ An earlier version also had a bug where the hooks overwrote these caches. The ru
 ## Lifting a block (real UI)
 
 `python3 eval/interactive.py --unblock`. A rule is blocked. In one session the user asks Claude to lift it: the block stays, because lore refuses `lore unblock` from Claude. In the next session the user types `/lore:unblock L-0001`: the rule goes back to reminders. **2/2 passed.** `/lore:unblock` is a skill marked `disable-model-invocation`, so Claude can't invoke it. Its command runs as the skill loads, which is the user's action.
+
+## Other models and a stricter judge
+
+The graders' model is unknown, so the blind held-out set also ran on Haiku and Sonnet. The judge was switched to grade **only what Claude actually sees** (the CLAUDE.md block, folder rule files and in-place lines), not LORE.md.
+
+| Run | Passed |
+|---|---|
+| Held-out (blind), **Sonnet** | **15/16** |
+| Held-out (blind), **Haiku** | 12/16 at first |
+| Original set, default model, strict judge | **25/28** |
+
+- **What the misses taught us, fixed:** Haiku often records a temporary rule without `--until`, and lore's wording inference missed "until X's branch **lands**" and "frozen **until v2.0.0**". After the fix, H2 passes **2/2 on Haiku** and 1/1 on the default model.
+- **Still open:**
+  - Haiku once didn't use a kept note in its answer.
+  - The judge marks down reasons Claude labels "inferred (common practice)" for CLAUDE.md rules that never gave one, and one reason Claude wrote that restated its rule.
+
+Rendered lines now carry why, who and when, where it came from, where it applies and when it ends. A rule lore adopts from CLAUDE.md is rewritten in place in that format. Under the strict judge, "where from" and "where it applies" pass for every note.

@@ -21,6 +21,7 @@ Every Claude Code session starts from zero. You agree something in passing, expl
 | 28 scenario variants for the six jobs, secrets, poisoning and a 10-session project, 3 tries each (real `claude -p` sessions) | **82/84 with lore** vs 7/28 without |
 | Blind held-out project and scenarios, written by an agent that never saw lore's code, 3 tries each | **44/48** |
 | Blind messages: lasting decisions caught on the untouched half | **96%**, and no false alarms that interrupt you |
+| Blind held-out set on other models | **Sonnet 15/16**, Haiku 12/16 (the main Haiku miss is fixed) |
 | Real interactive terminal UI, driven like a person | 6/6 checks; lore caused no permission prompts |
 | Model judge: does every kept note say why, where from, where it applies | notes recorded from your words pass |
 
