@@ -278,3 +278,21 @@ class CodeFixIsNotALessonTest(HookCase):
         self.hook("PostToolUse", tool_name="Edit", tool_input={"file_path": os.path.join(self.root, "src/a.js")}, tool_response={})
         out = self.hook("PostToolUse", tool_name="Bash", tool_input={"command": "npm run test:ci"}, tool_response={"stdout": "ok"})
         self.assertNotIn("learned", self.ctx(out))
+
+
+class UnblockTest(HookCase):
+    def test_user_slash_command_allows_one_unblock(self):
+        self.write("CLAUDE.md", "# App\n")
+        self.commit()
+        self.lore("add", "--text", "Never run pip install directly.", "--why", "Pinned versions drift otherwise.", "--global",
+                  "--forbid-bash", "\\bpip3? install\\b", "--level", "block")
+        cmd = {"command": "lore unblock L-0001"}
+        self.assertEqual(self.decision(self.hook("PreToolUse", tool_name="Bash", tool_input=cmd))[0], "deny")
+        self.hook("UserPromptExpansion", command_name="lore:unblock", command_args="L-0001", expansion_type="slash_command")
+        self.assertEqual(self.decision(self.hook("PreToolUse", tool_name="Bash", tool_input={"command": "lore unblock L-0002"}))[0], "deny")
+        self.assertEqual(self.decision(self.hook("PreToolUse", tool_name="Bash", tool_input=cmd))[0], "allow")
+        self.assertEqual(self.decision(self.hook("PreToolUse", tool_name="Bash", tool_input=cmd))[0], "deny")  # once only
+
+    def test_skill_is_user_only(self):
+        skill = open(os.path.join(PLUGIN, "skills", "unblock", "SKILL.md")).read()
+        self.assertIn("disable-model-invocation: true", skill)

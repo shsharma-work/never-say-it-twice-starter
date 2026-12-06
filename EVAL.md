@@ -153,3 +153,7 @@ How:
 - the CLAUDE.md audit is skipped when neither the instruction files nor the tree changed.
 
 An earlier version also had a bug where the hooks overwrote these caches. The rule-ending scenarios (S2 ×4, H2 ×2) still pass with the caches on.
+
+## Lifting a block (real UI)
+
+`python3 eval/interactive.py --unblock`. A rule is blocked. In one session the user asks Claude to lift it: the block stays, because lore refuses `lore unblock` from Claude. In the next session the user types `/lore:unblock L-0001`: the rule goes back to reminders. **2/2 passed.** `/lore:unblock` is a skill marked `disable-model-invocation`, so Claude can't invoke it. Its command runs as the skill loads, which is the user's action.

@@ -168,7 +168,7 @@ def deny_reason(e: Dict[str, Any], what: str) -> str:
         alt = " Do this instead: %s." % m.group(0).strip()
     return (
         "lore: blocked by project rule %s: %s Why: %s (%s, %s). It has been broken %d time%s before (%s), so lore now blocks it.%s "
-        "Only the user can lift this: if they really want it, they will say so (for example 'go ahead this time')."
+        "Only the user can lift this: for one action they can say so (for example 'go ahead this time'), or lift the block with /lore:unblock %s."
         % (
             e["id"],
             model.with_period(e["text"]),
@@ -179,6 +179,7 @@ def deny_reason(e: Dict[str, Any], what: str) -> str:
             "" if n == 1 else "s",
             "; ".join(model.short(s.get("what", ""), 40) for s in (e.get("strikes") or [])[-3:]),
             alt,
+            e["id"],
         )
     )
 

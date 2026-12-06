@@ -123,6 +123,21 @@
           }
         ]
       }
+    ],
+    "UserPromptExpansion": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/lore/hook.py",
+              "UserPromptExpansion"
+            ],
+            "timeout": 10
+          }
+        ]
+      }
     ]
   }
 }

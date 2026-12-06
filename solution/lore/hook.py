@@ -285,8 +285,18 @@ def pre_tool(data, root):
     if tool == "Bash":
         cmd = (ti.get("command") or "").strip()
         if shell.only_program(cmd, "lore"):
-            if any(seg.split()[1:2] == ["unblock"] for seg in shell.segments(cmd)):
-                emit_decision("PreToolUse", "deny", "lore: only the user can lift a block. Tell them which rule is blocking and let them decide.")
+            unb = [seg.split()[2:3] for seg in shell.segments(cmd) if seg.split()[1:2] == ["unblock"]]
+            if unb:
+                st = store.load_state(root)
+                ok = st.get("unblock_ok") or {}
+                asked = [a[0].strip("'\"") for a in unb if a]
+                if ok and time.time() - ok.get("ts", 0) < 300 and asked and all(_same_id(x, ok.get("id", "")) for x in asked):
+                    st.pop("unblock_ok", None)
+                    store.save_state(root, st)
+                    emit_decision("PreToolUse", "allow", "lore: the user ran /lore:unblock for this rule")
+                    return
+                emit_decision("PreToolUse", "deny", "lore: only the user can lift a block (they can type /lore:unblock <id>). "
+                              "Tell them which rule is blocking and let them decide.")
                 return
             emit_decision("PreToolUse", "allow", "lore's own memory command")
             return
@@ -458,7 +468,29 @@ def pre_compact(data, root):
         print("\n".join(lines))
 
 
+def _same_id(a, b):
+    norm = lambda x: ("L-%04d" % int(x)) if x.isdigit() else x.strip().upper()
+    try:
+        return norm(a) == norm(b)
+    except ValueError:
+        return False
+
+
+def prompt_expansion(data, root):
+    """The user typed a slash command. /lore:unblock <id> lets that one unblock through, briefly."""
+    name = str(data.get("command_name") or "")
+    if not name.endswith("unblock") or "lore" not in name:
+        return
+    arg = str(data.get("command_args") or "").strip().split()
+    if not arg:
+        return
+    st = store.load_state(root)
+    st["unblock_ok"] = {"id": arg[0].strip("'\""), "ts": time.time()}
+    store.save_state(root, st)
+
+
 HANDLERS = {
+    "UserPromptExpansion": prompt_expansion,
     "SessionStart": session_start,
     "UserPromptSubmit": user_prompt,
     "Stop": stop,

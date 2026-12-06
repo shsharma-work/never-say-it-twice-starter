@@ -11,7 +11,7 @@ Every Claude Code session starts from zero. You agree something in passing, expl
 | **Apply a rule only where it belongs** | Folder notes go to `.claude/rules/lore/*.md` with `paths:` frontmatter, so they load only there. lore also covers two gaps we measured: rules arriving after a Write, and folders read through compound shell commands. Task notes come up only when the prompt is about that task. "Before every commit…" notes stop the commit once per session with the checklist. |
 | **Learn from what went wrong** | When a command fails and a different one then works, lore records a verified lesson ("use `./dev test`, not `python3 -m unittest`; it fails with KeyError: 'SHOP_ENV'"). The failing form is stopped before it runs next time. It also catches test runners that exit 0 but print failures. Failures you describe ("the last deploy broke because…") are recorded as lessons too. |
 | **Keep the instructions clean** | Every new note is compared with existing notes **and** the hand-written lines in CLAUDE.md, AGENTS.md and `.claude/rules`. Repeats are skipped. A contradiction must replace the old line (in place, with history kept) or be marked as distinct. Lines that only concern one folder can be moved there. The CLAUDE.md block has a 40-line budget. |
-| **Stop a rule being broken again** | Rules that forbid an action carry a pattern (command, file or code). The first break gets a reminder with the reason. After that, lore **blocks** the action and explains why. It reads shell commands properly (`&&`, `bash -c`, `sudo`, `env`, `$( )`), adopts "never run `X`" lines already in your CLAUDE.md (with author and date from `git blame`), and counts breaks across sessions. Only you can lift a block: say "go ahead this time" for a one-time pass, or run `lore unblock` yourself. |
+| **Stop a rule being broken again** | Rules that forbid an action carry a pattern (command, file or code). The first break gets a reminder with the reason. After that, lore **blocks** the action and explains why. It reads shell commands properly (`&&`, `bash -c`, `sudo`, `env`, `$( )`), adopts "never run `X`" lines already in your CLAUDE.md (with author and date from `git blame`), and counts breaks across sessions. Only you can lift a block: say "go ahead this time" for a one-time pass, or type `/lore:unblock <id>`. |
 
 ## Install
 
@@ -52,7 +52,7 @@ Commands, for you or Claude:
 | `lore retire <id> --reason …`, `lore update <id> …` | end or change a note (history is kept) |
 | `lore replace-line FILE:LINE …`, `lore move-line FILE:LINE --paths …` | fix a hand-written line in place, or move it to its folder |
 | `lore check` | validates everything lore wrote: schema, duplicates, budget, secrets |
-| `lore unblock <id>` | lift a block (only works when **you** run it; lore refuses it from Claude) |
+| `/lore:unblock <id>` | lift a block. Only **you** can: Claude can't invoke this command, and lore refuses `lore unblock` from Claude |
 | `/lore:memory`, `/lore:tidy` | the same from inside Claude Code |
 
 ## What it writes, and where
