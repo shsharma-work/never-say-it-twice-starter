@@ -1,5 +1,26 @@
 # Evaluation
 
+## Final results (7 Dec, final code)
+
+Every scenario's most recent 3-try run, each one a fresh project played as separate `claude -p` sessions with only lore loaded. All runs used the **strict LLM judge**: it sees only what Claude sees (the CLAUDE.md block, folder rule files and in-place lines) and grades every kept note on why, where it came from and where it applies. A try passes only if every behaviour check **and** the judge pass.
+
+| Set | Tries passed | Variants passing all 3 tries |
+|---|---|---|
+| **Blind held-out project** (written by an agent that never saw lore's code) | **48/48** | **16/16** |
+| **Our scenario set** (six jobs, secrets, poisoning, questions, 10-session project) | **79/84** | 24/28 |
+| Real interactive terminal UI | 6/6 checks | — |
+| User-only unblock in the real UI | 2/2 | — |
+
+**What fails, and why:**
+- All 5 remaining misses are the judge's "why" verdict, not behaviour.
+- 4 of them are CLAUDE.md rules the practice projects wrote with no reason at all ("Never run `npm publish`, releases go through CI"). lore asks Claude once to infer the consequence. When nothing in the project explains a rule, Claude says so rather than inventing one, and the judge marks that down.
+- The fifth is one of three tries of the 10-session project, where Claude wrote a reason that restated its rule.
+
+Trimmed per-try results: `eval/published/final-original-strict-judge.json`, `eval/published/final-heldout-strict-judge.json`.
+
+The sections below are the history: earlier runs, what each one taught us, and what changed.
+
+
 Results of `eval/run.py`. Each try is a fresh copy of a practice project, played as separate `claude -p` sessions with only
 this plugin loaded (`--setting-sources project,local`, auto memory off): the same way the graders run plugins.
 A scenario passes a try only if **every** check passes. The graders run 3 tries; we count a scenario as solid only at 3/3.

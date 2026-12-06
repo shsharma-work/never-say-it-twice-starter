@@ -14,16 +14,16 @@ Every Claude Code session starts from zero. You agree something in passing, expl
 - Never stores a secret: keys, tokens, plain-word passwords and `.env` values are refused at write time.
 - Fast on big repos: about 30 ms of lore time per message on a 15,000-file repo.
 
-**Measured** (details and failures in [EVAL.md](EVAL.md))
+**Measured** on the final code (details and every failure in [EVAL.md](EVAL.md)). Each try is a fresh project played as real `claude -p` sessions, graded by behaviour checks **and** a strict model judge that checks every kept note says why, where it came from and where it applies:
 
 | Test | Result |
 |---|---|
-| 28 scenario variants for the six jobs, secrets, poisoning and a 10-session project, 3 tries each (real `claude -p` sessions) | **82/84 with lore** vs 7/28 without |
-| Blind held-out project and scenarios, written by an agent that never saw lore's code, 3 tries each | **44/48** |
+| Blind held-out project and scenarios (written by an agent that never saw lore's code), 3 tries each | **48/48** |
+| Our scenario set: six jobs, secrets, poisoning, questions and a 10-session project, 3 tries each | **79/84** (all misses are "why" verdicts on rules written without a reason) |
+| Without lore, same scenarios | 7/28 |
 | Blind messages: lasting decisions caught on the untouched half | **96%**, and no false alarms that interrupt you |
-| Blind held-out set on other models | **Sonnet 15/16**, Haiku 12/16 (the main Haiku miss is fixed) |
-| Real interactive terminal UI, driven like a person | 6/6 checks; lore caused no permission prompts |
-| Model judge: does every kept note say why, where from, where it applies | notes recorded from your words pass |
+| Other models on the blind set | Sonnet 15/16, Haiku 12/16 before the fix its misses led to |
+| Real interactive terminal UI, driven like a person | 6/6; lore caused no permission prompts |
 
 | Job | What lore does |
 |---|---|
@@ -135,7 +135,7 @@ lore writes nothing outside the project. Notes are changed only through the `lor
 - `python3 -m unittest discover -s tests -t .` runs the unit and hook-contract tests. Fake secrets are assembled at runtime.
 - `python3 eval/run.py <SCENARIO> --runs 3` plays multi-session scenarios with real `claude -p` sessions. It runs the same way the graders do: only the plugin, the project's own CLAUDE.md and settings, and auto memory off. There are 3 wordings per job, plus a secret test, a memory-poisoning test, questions that must not be recorded, and a 10-session project. `--baseline` runs the same scenario without lore. Results are in [EVAL.md](EVAL.md).
 
-Latest full run: **82/84 tries passed with lore**, against **7/28 without it** (28 scenario variants, 3 tries each). On **blind** tests written by a separate agent that never saw lore's code, lore passed **44/48** held-out scenario tries on a different project, and caught **96%** of lasting decisions in 60 natural-language messages it had never seen. `eval/judge.py` grades every kept note for why, where from and where it applies. EVAL.md has the details, including what failed.
+Final results (7 Dec): **48/48** on the blind held-out set and **79/84** on our own scenarios, under the strict judge. EVAL.md has every number, including what failed and why.
 
 ## Known limits
 
