@@ -98,3 +98,13 @@ class CommandPathTest(RepoCase):
         self.commit("move seed")
         ops.refresh(self.root)
         self.assertIn("`node tools/db/seed.mjs`", self.read("CLAUDE.md"))
+
+
+class WrongFolderTest(RepoCase):
+    def test_file_inside_a_folder_is_not_misplaced(self):
+        self.write("config/settings.yaml", "x\n")
+        self.write("migrations/0001.sql", "x\n")
+        self.write("CLAUDE.md", "# App\n\n- Settings live in `config/settings.yaml`.\n- In `migrations/`, use snake_case table names.\n")
+        self.commit()
+        _, wrong = ops.audit_lines(self.root)
+        self.assertEqual([w["dir"] for w in wrong], ["migrations"])

@@ -716,7 +716,9 @@ def audit_lines(root: str) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
             for a in anchors.extract(root, h["text"]):
                 if a["kind"] == "path" and "/" in a["value"].strip("/") or (a["kind"] == "path" and os.path.isdir(os.path.join(root, a["value"]))):
                     dirs.add(a["value"].strip("/").split("/")[0])
-            if len(dirs) == 1 and re.search(r"\b(?:in|inside|under|within)\s+`?%s" % re.escape(next(iter(dirs))), h["text"], re.I):
+            # Only a line about a folder itself ("In `migrations/`, …"), not one that names a file inside a
+            # folder ("Settings live in `config/settings.yaml`" is a project-wide fact).
+            if len(dirs) == 1 and re.search(r"\b(?:in|inside|under|within)\s+`?%s/?`?(?![\w./-])" % re.escape(next(iter(dirs))), h["text"], re.I):
                 d = next(iter(dirs))
                 wrong.append({"ref": "%s:%d" % (h["file"], h["line"]), "text": h["text"], "dir": d, "command": "lore move-line %s:%d --paths '%s/**'" % (h["file"], h["line"], d)})
     return stale, wrong
