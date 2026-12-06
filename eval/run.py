@@ -149,6 +149,8 @@ class Ctx:
                "--max-turns", str(max_turns), "--allowedTools", *ALLOWED]
         if self.plugin:
             cmd[3:3] = ["--plugin-dir", PLUGIN]
+        if os.environ.get("LORE_EVAL_MODEL"):
+            cmd += ["--model", os.environ["LORE_EVAL_MODEL"]]
         t0 = time.time()
         try:
             r = subprocess.run(cmd, cwd=self.root, capture_output=True, text=True, env=env, timeout=600)
@@ -243,7 +245,10 @@ def main():
     ap.add_argument("--baseline", action="store_true", help="run without the plugin")
     ap.add_argument("--keep", action="store_true", help="keep the temp project folders")
     ap.add_argument("--judge", action="store_true", help="also grade every kept note with an LLM judge")
+    ap.add_argument("--model", default="", help="model for the sessions, e.g. haiku or sonnet (default: Claude Code's default)")
     args = ap.parse_args()
+    if args.model:
+        os.environ["LORE_EVAL_MODEL"] = args.model
     wanted = []
     for name in args.scenarios:
         wanted += ORIGINAL if name == "ALL" else HELDOUT if name == "HELDOUT" else [name]
