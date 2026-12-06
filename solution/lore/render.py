@@ -67,10 +67,10 @@ def _block(entries: List[Dict[str, Any]]) -> str:
 
 def _apply_block(text: str, block: str) -> str:
     start = text.find(BLOCK_START)
-    end = text.find(BLOCK_END)
+    end = text.rfind(BLOCK_END)  # the last end marker: a merge conflict can leave two copies of the block
     if start != -1 and end != -1 and end > start:
-        before = text[:start].rstrip("\n")
-        after = text[end + len(BLOCK_END) :].strip("\n")
+        before = re.sub(r"\n?<<<<<<< [^\n]*$", "", text[:start].rstrip("\n"))
+        after = re.sub(r"^>>>>>>> [^\n]*\n?", "", text[end + len(BLOCK_END) :].strip("\n"))
         parts = [p for p in (before, block, after) if p]
         return "\n\n".join(parts) + "\n" if parts else ""
     if not block:

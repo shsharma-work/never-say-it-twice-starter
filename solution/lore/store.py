@@ -75,8 +75,13 @@ def load_ledger(root: str, strict: bool = False) -> Dict[str, Any]:
     p = paths.ledger_path(root)
     if not os.path.exists(p):
         return empty_ledger()
+    raw = read_text(p)
+    if "<<<<<<<" in raw and ">>>>>>>" in raw:
+        merged = resolve_conflict(raw)
+        if merged is not None:
+            return merged
     try:
-        data = json.loads(read_text(p))
+        data = json.loads(raw)
         if not isinstance(data, dict) or not isinstance(data.get("entries"), list):
             raise ValueError("missing entries list")
     except (ValueError, TypeError) as e:
@@ -90,9 +95,80 @@ def load_ledger(root: str, strict: bool = False) -> Dict[str, Any]:
     return data
 
 
+def _sides(raw: str):
+    """Split a git-conflicted file into the 'ours' and 'theirs' versions."""
+    ours, theirs, state = [], [], None
+    for line in raw.splitlines(True):
+        if line.startswith("<<<<<<<"):
+            state = "ours"
+        elif line.startswith("|||||||") and state == "ours":
+            state = "base"
+        elif line.startswith("=======") and state in ("ours", "base"):
+            state = "theirs"
+        elif line.startswith(">>>>>>>") and state == "theirs":
+            state = None
+        elif state == "ours":
+            ours.append(line)
+        elif state == "theirs":
+            theirs.append(line)
+        elif state is None:
+            ours.append(line)
+            theirs.append(line)
+    return "".join(ours), "".join(theirs)
+
+
+def resolve_conflict(raw: str):
+    """After two branches both added notes, keep every note from both sides. Same id and same note:
+    keep the one with more history. Same id, different note: renumber the second one. Returns a
+    ledger marked _merged (so it gets saved), or None if a side isn't valid JSON."""
+    a_txt, b_txt = _sides(raw)
+    try:
+        a, b = json.loads(a_txt), json.loads(b_txt)
+    except ValueError:
+        return None
+    if not all(isinstance(x, dict) and isinstance(x.get("entries"), list) for x in (a, b)):
+        return None
+    by_id: Dict[str, Any] = {}
+    order = []
+    renumber = []
+    for e in a["entries"] + b["entries"]:
+        i = e.get("id")
+        cur = by_id.get(i)
+        if cur is None:
+            by_id[i] = e
+            order.append(i)
+        elif cur.get("when") == e.get("when") and cur.get("text") == e.get("text"):
+            if len(e.get("history") or []) > len(cur.get("history") or []):
+                by_id[i] = e  # the same note, changed further on one branch
+        else:
+            renumber.append(e)
+    nums = [int(x[2:]) for x in by_id if isinstance(x, str) and x.startswith("L-") and x[2:].isdigit()]
+    nxt = max(nums + [0]) + 1
+    for e in renumber:
+        old = e.get("id")
+        e["id"] = "L-%04d" % nxt
+        nxt += 1
+        e.setdefault("history", []).append({"when": e.get("when", ""), "change": "renumbered from %s after a branch merge" % old})
+        by_id[e["id"]] = e
+        order.append(e["id"])
+    merged = {
+        "version": max(a.get("version", 1), b.get("version", 1)),
+        "next_id": max(nxt, a.get("next_id", 1), b.get("next_id", 1)),
+        "entries": [by_id[i] for i in order],
+        "_merged": True,
+    }
+    for k in ("adopted",):
+        merged[k] = sorted(set((a.get(k) or []) + (b.get(k) or [])))
+    lf = (a.get("line_fixes") or []) + [x for x in (b.get("line_fixes") or []) if x not in (a.get("line_fixes") or [])]
+    if lf:
+        merged["line_fixes"] = lf
+    return merged
+
+
 def save_ledger(root: str, ledger: Dict[str, Any]) -> None:
     if ledger.get("_corrupt"):
         raise LedgerError("ledger.json could not be read, so lore will not overwrite it")
+    ledger.pop("_merged", None)
     ensure_dirs(root)
     write_text(paths.ledger_path(root), json.dumps(ledger, indent=2, ensure_ascii=False) + "\n")
 

@@ -184,3 +184,30 @@ class UntilWordsTest(RepoCase):
         self.assertEqual(r.entry["until"], [{"kind": "version_gte", "arg": "2.0"}])
         r = ops.add(self.root, {"text": "Freeze legacy.", "why": "Audit.", "global_": True, "distinct": True, "until": ["the client approves the design"]})
         self.assertEqual(r.entry["until"][0]["kind"], "manual")
+
+
+class BranchMergeTest(RepoCase):
+    def test_notes_from_two_branches_survive_a_conflicted_merge(self):
+        from tests.helpers import git
+        self.write("CLAUDE.md", "# App\n")
+        ops.add(self.root, {"text": "Timestamps are stored in UTC.", "why": "Reports broke.", "global_": True})
+        self.commit("base")
+        git(self.root, "checkout", "-q", "-b", "a")
+        ops.add(self.root, {"text": "Money is integer cents.", "why": "Float rounding bugs.", "global_": True})
+        self.commit("a")
+        git(self.root, "checkout", "-q", "main")
+        ops.add(self.root, {"text": "Use Postgres, not MySQL.", "why": "We need JSONB.", "global_": True})
+        self.commit("main")
+        import subprocess
+        subprocess.run(["git", "merge", "-q", "a"], cwd=self.root, capture_output=True)  # conflicts
+        self.assertIn("<<<<<<<", self.read(".claude/lore/ledger.json"))
+        ops.refresh(self.root)
+        led = json.loads(self.read(".claude/lore/ledger.json"))
+        texts = sorted(e["text"] for e in led["entries"])
+        self.assertEqual(texts, ["Money is integer cents.", "Timestamps are stored in UTC.", "Use Postgres, not MySQL."])
+        self.assertEqual(len({e["id"] for e in led["entries"]}), 3)  # the clashing id was renumbered
+        cm = self.read("CLAUDE.md")
+        self.assertNotIn("<<<<<<<", cm)
+        self.assertNotIn(">>>>>>>", cm)
+        for t in texts:
+            self.assertEqual(cm.count(t), 1)

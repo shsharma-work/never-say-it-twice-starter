@@ -570,6 +570,8 @@ def refresh(root: str, full: bool = True) -> Dict[str, List[Any]]:
     with store.locked(root):
         ledger = store.load_ledger(root)
         dirty = fold_relevance(root, ledger) if full else False
+        if ledger.get("_merged"):
+            dirty = True  # notes from two branches were merged: save and re-render now
         for e in ledger["entries"]:
             if not model.is_live(e):
                 continue
