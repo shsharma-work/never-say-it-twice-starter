@@ -469,6 +469,31 @@ def pre_compact(data, root):
         print("\n".join(lines))
 
 
+def subagent_start(data, root):
+    """A subagent starts without lore's briefing: give it the notes that don't live in CLAUDE.md
+    (folder, task and moment notes, lessons, blocks), compactly. Project-wide notes it already
+    gets from CLAUDE.md."""
+    if not _has_memory(root):
+        return
+    from lore import enforce
+
+    ledger = store.load_ledger(root)
+    live = [e for e in ledger["entries"] if model.is_live(e)]
+    lines = []
+    for e in live:
+        k = model.placement_kind(e)
+        if k in ("paths", "task", "moment"):
+            lines.append(render.line_for(e)[2:])
+        elif e.get("enforce") and enforce.level_now(e) == "block":
+            lines.append("BLOCKED: " + render.line_for(e)[2:])
+        elif e.get("kind") == "lesson":
+            lines.append(render.line_for(e)[2:])
+    if not lines:
+        return
+    text = "lore: project notes that apply to your work (each says where it applies):\n- " + "\n- ".join(lines)
+    emit_context("SubagentStart", text[:6000])
+
+
 def _same_id(a, b):
     norm = lambda x: ("L-%04d" % int(x)) if x.isdigit() else x.strip().upper()
     try:
@@ -492,6 +517,7 @@ def prompt_expansion(data, root):
 
 HANDLERS = {
     "UserPromptExpansion": prompt_expansion,
+    "SubagentStart": subagent_start,
     "SessionStart": session_start,
     "UserPromptSubmit": user_prompt,
     "Stop": stop,

@@ -138,6 +138,21 @@
           }
         ]
       }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/lore/hook.py",
+              "SubagentStart"
+            ],
+            "timeout": 10
+          }
+        ]
+      }
     ]
   }
 }

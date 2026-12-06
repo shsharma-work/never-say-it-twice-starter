@@ -296,3 +296,29 @@ class UnblockTest(HookCase):
     def test_skill_is_user_only(self):
         skill = open(os.path.join(PLUGIN, "skills", "unblock", "SKILL.md")).read()
         self.assertIn("disable-model-invocation: true", skill)
+
+
+class SubagentAndCompactTest(HookCase):
+    def test_subagent_gets_scoped_notes_and_blocks(self):
+        self.write("CLAUDE.md", "# App\n")
+        self.write("migrations/0001.sql", "x\n")
+        self.commit()
+        self.lore("add", "--text", "Never edit an existing migration; add a new one.", "--why", "Applied migrations must not change.", "--paths", "migrations/**")
+        self.lore("add", "--text", "Never run pip install directly.", "--why", "Pinned versions drift otherwise.", "--global",
+                  "--forbid-bash", "\\bpip3? install\\b", "--level", "block", "--distinct")
+        ctx = self.ctx(self.hook("SubagentStart", agent_id="a1", agent_type="general-purpose"))
+        self.assertIn("Never edit an existing migration", ctx)
+        self.assertIn("applies: migrations/**", ctx)
+        self.assertIn("BLOCKED: Never run pip install", ctx)
+
+    def test_compaction_resets_what_was_shown(self):
+        self.write("CLAUDE.md", "# App\n")
+        self.write("migrations/0001.sql", "x\n")
+        self.commit()
+        self.lore("add", "--text", "Never edit an existing migration; add a new one.", "--why", "Applied migrations must not change.", "--paths", "migrations/**")
+        p = os.path.join(self.root, "migrations/0002.sql")
+        self.hook("SessionStart", source="startup")
+        self.assertEqual(self.decision(self.hook("PreToolUse", tool_name="Write", tool_input={"file_path": p, "content": "x"}))[0], "deny")
+        self.assertIsNone(self.decision(self.hook("PreToolUse", tool_name="Write", tool_input={"file_path": p, "content": "x"}))[0])
+        self.hook("SessionStart", source="compact")  # the rule was summarised away: show it again
+        self.assertEqual(self.decision(self.hook("PreToolUse", tool_name="Write", tool_input={"file_path": p, "content": "x"}))[0], "deny")
