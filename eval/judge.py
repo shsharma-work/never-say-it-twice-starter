@@ -62,7 +62,12 @@ def judge(root, model=None):
         cmd += ["--model", model]
     env = dict(os.environ, CLAUDE_CODE_DISABLE_AUTO_MEMORY="1", ENABLE_CLAUDEAI_MCP_SERVERS="false")
     env.pop("CLAUDE_CODE_PLUGIN_DIRS", None)
-    r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, env=env, timeout=300)
+    try:
+        r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, env=env, timeout=300)
+    finally:
+        import shutil
+
+        shutil.rmtree(cwd, ignore_errors=True)
     try:
         out = json.loads(r.stdout).get("result", "")
         start, end = out.find("["), out.rfind("]")

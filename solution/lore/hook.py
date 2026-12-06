@@ -51,11 +51,12 @@ def session_start(data, root):
     for k in sorted(ss, key=lambda k: ss[k].get("started", 0))[:-5]:
         ss.pop(k, None)
     st["overrides"] = {}
+    if _has_memory(root):
+        store.save_state(root, st)  # save before refresh, which keeps its own caches in the state
     if _has_memory(root) or any(os.path.exists(os.path.join(root, f)) for f in ("CLAUDE.md", "AGENTS.md")):
         rep = ops.refresh(root, full=True)
     else:
         rep = {"retired": [], "suspect": [], "repaired": [], "stale_lines": [], "wrong_folder": [], "adopted": [], "check_failed": [], "line_fixed": [], "moved": []}
-    store.save_state(root, st) if _has_memory(root) else None
     ledger = store.load_ledger(root)
     live = [e for e in ledger["entries"] if model.is_live(e)]
     parts = []
@@ -129,18 +130,19 @@ def user_prompt(data, root):
     prompt = data.get("prompt") or ""
     sid = data.get("session_id", "")
     res = cues.detect(prompt)
-    st = store.load_state(root)
     ledger = store.load_ledger(root)
     live = [e for e in ledger["entries"] if model.is_live(e)]
     out = []
 
-    # Quick end-condition check (git merges between prompts, dates).
+    # Quick end-condition check (git merges between prompts, dates). Runs before we load the
+    # state, because refresh keeps its caches there.
     if live and any(e.get("until") for e in live):
         rep = ops.refresh(root, full=False)
         for e in rep["retired"]:
             out.append("lore: ended %s \"%s\" (%s); it no longer applies." % (e["id"], model.short(e["text"], 80), e["status_reason"]))
         ledger = store.load_ledger(root)
         live = [e for e in ledger["entries"] if model.is_live(e)]
+    st = store.load_state(root)
 
     fams = set(res.get("families") or [])
     if res.get("strength"):
@@ -477,6 +479,7 @@ def main():
         h = HANDLERS.get(event)
         if h:
             t0 = time.time()
+            paths.begin_batch(root)
             h(data, root)
             store.debug(root, "%s took %.0f ms" % (event, (time.time() - t0) * 1000))
     except Exception as e:  # fail open, always

@@ -138,13 +138,48 @@ def any_glob_match(path: str, patterns: List[str]) -> bool:
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build", ".next", "target", ".tox"}
 
 
-def walk_files(root: str, limit: int = 20000):
-    """Yield project-relative file paths, skipping heavy or generated folders."""
-    n = 0
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS and not d.startswith(".") or d == ".claude"]
-        for f in filenames:
-            n += 1
-            if n > limit:
-                return
-            yield rel(root, os.path.join(dirpath, f))
+_FILES: dict = {}
+_BATCH = set()
+
+
+def begin_batch(root: str) -> None:
+    """Inside a batch (one hook run, one refresh) the file list is listed once and reused."""
+    _BATCH.add(root)
+    _FILES.pop(root, None)
+
+
+def end_batch(root: str) -> None:
+    _BATCH.discard(root)
+    _FILES.pop(root, None)
+
+
+def list_files(root: str) -> List[str]:
+    """Project files via `git ls-files` (tracked + untracked, honouring .gitignore), falling back to a
+    filesystem walk outside git. Much faster than walking big trees. Cached only inside a batch."""
+    if root in _BATCH and root in _FILES:
+        return _FILES[root]
+    out = git(["ls-files", "-co", "--exclude-standard", "-z"], cwd=root, timeout=10)
+    if out is not None:
+        files = [f for f in out.split("\0") if f and not any(part in SKIP_DIRS for part in f.split("/")[:-1])]
+    else:
+        files = []
+        for dirpath, dirnames, filenames in os.walk(root):
+            dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS and (not d.startswith(".") or d == ".claude")]
+            files.extend(rel(root, os.path.join(dirpath, f)) for f in filenames)
+            if len(files) > 200000:
+                break
+    if root in _BATCH:
+        _FILES[root] = files
+    return files
+
+
+def forget_files(root: str) -> None:
+    _FILES.pop(root, None)
+
+
+def walk_files(root: str, limit: int = 200000):
+    """Yield project-relative file paths (cached per process)."""
+    for i, f in enumerate(list_files(root)):
+        if i >= limit:
+            return
+        yield f

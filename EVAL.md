@@ -133,3 +133,23 @@ Result: **6/6 checks passed**:
 lore's own commands caused **no permission prompts**. The only lore text a person saw was the one-time request to record reasons for CLAUDE.md rules that had none.
 
 Earlier attempts failed because of the driver itself, not lore: it chose "No" on the trust dialog, mistook the auto-mode footer for "busy", and inherited this Claude session's environment, which turns transcript saving off. Two checks were also too strict: one counted a note that mentions "pip install" as running it, and one counted reading files as a test attempt.
+
+## Speed on a big repo
+
+`eval/bench.py` builds a large synthetic repo locally (tens of thousands of files, 3,000 commits, a CLAUDE.md with stale lines, 100 notes with end conditions and enforced rules) and times every hook. The figures below are lore's own time per hook, measured in-process on a 15,000-file repo while the machine was under heavy load (load average about 9). Each hook also pays roughly 60 ms to start Python.
+
+| Hook | Before | After |
+|---|---|---|
+| UserPromptSubmit (runs on every message) | ~800 ms | **24–30 ms** |
+| SessionStart, nothing changed since last time | ~1,750 ms | **233 ms** |
+| SessionStart, first ever | ~2,750 ms | 863 ms |
+| PostToolUse after `git checkout` | ~400 ms | **23 ms** |
+| PreToolUse | — | 6 ms |
+
+How:
+- the file list comes from `git ls-files`, listed once per hook run;
+- git-based end conditions are re-checked only when a branch, tag or HEAD moved (one `git for-each-ref` fingerprint);
+- text-search conditions never run on the per-message path, and at session start only when the working tree changed;
+- the CLAUDE.md audit is skipped when neither the instruction files nor the tree changed.
+
+An earlier version also had a bug where the hooks overwrote these caches. The rule-ending scenarios (S2 ×4, H2 ×2) still pass with the caches on.

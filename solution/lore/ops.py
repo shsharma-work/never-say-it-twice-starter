@@ -455,6 +455,24 @@ def blame_line(root: str, rel_file: str, n: int) -> Dict[str, str]:
 # ---------------------------------------------------------------- refresh
 
 
+def repo_fingerprint(root: str) -> str:
+    """One cheap git call that changes whenever HEAD, a branch or a tag moves."""
+    out = paths.git(["for-each-ref", "--format=%(objectname) %(refname)", "refs/heads", "refs/remotes", "refs/tags"], cwd=root)
+    head = paths.git(["rev-parse", "HEAD"], cwd=root)
+    if out is None or head is None:
+        return ""
+    return hashlib.sha1((head + "\n" + out + "\n" + str(model.today())).encode()).hexdigest()
+
+
+def worktree_fingerprint(root: str) -> str:
+    """Changes when HEAD or any file in the working tree changes (tracked or untracked)."""
+    head = paths.git(["rev-parse", "HEAD"], cwd=root)
+    st = paths.git(["status", "--porcelain", "-uall"], cwd=root, timeout=10)
+    if head is None or st is None:
+        return ""
+    return hashlib.sha1((head + "\n" + st).encode()).hexdigest()
+
+
 def audit_hash(root: str) -> str:
     h = hashlib.sha1()
     h.update((paths.git(["rev-parse", "HEAD"], cwd=root) or "").encode())
@@ -535,6 +553,13 @@ def refresh(root: str, full: bool = True) -> Dict[str, List[Any]]:
     lines that went stale or sit in the wrong place. Safe to call often."""
     rep: Dict[str, List[Any]] = {"retired": [], "suspect": [], "repaired": [], "stale_lines": [], "wrong_folder": [], "adopted": [],
                                  "check_failed": [], "line_fixed": [], "moved": []}
+    st = store.load_state(root)
+    fp = repo_fingerprint(root)
+    # Git conditions are re-checked only when a branch, tag or HEAD moved (or the day changed).
+    # Text searches never run on the quick path, and at session start only when the tree changed.
+    skip_git = bool(fp) and st.get("cond_fp") == fp
+    wt_fp = worktree_fingerprint(root) if full else ""
+    skip_text = (not full) or (bool(wt_fp) and st.get("text_fp") == wt_fp)
     with store.locked(root):
         ledger = store.load_ledger(root)
         dirty = fold_relevance(root, ledger) if full else False
@@ -542,7 +567,12 @@ def refresh(root: str, full: bool = True) -> Dict[str, List[Any]]:
             if not model.is_live(e):
                 continue
             for c in e.get("until") or []:
-                if c.get("kind") == "manual":
+                k = c.get("kind")
+                if k == "manual":
+                    continue
+                if skip_text and k in ("text_present", "text_absent"):
+                    continue
+                if skip_git and k in ("branch_merged", "tag", "version_gte"):
                     continue
                 met, ev = conditions.evaluate(root, c)
                 if met:
@@ -590,8 +620,23 @@ def refresh(root: str, full: bool = True) -> Dict[str, List[Any]]:
         if dirty:
             render.render(root, ledger)
             store.save_ledger(root, ledger)
+    if fp or wt_fp:
+        st = store.load_state(root)
+        if fp:
+            st["cond_fp"] = fp
+        if wt_fp:
+            st["text_fp"] = wt_fp
+        store.save_state(root, st)
     if full:
-        stale, wrong = audit_lines(root)
+        h = audit_hash(root)
+        cached = (store.load_state(root).get("audit") or {})
+        if cached.get("hash") == h:
+            stale, wrong = cached.get("stale", []), cached.get("wrong", [])
+        else:
+            stale, wrong = audit_lines(root)
+            st = store.load_state(root)
+            st["audit"] = {"hash": h, "stale": stale, "wrong": wrong}
+            store.save_state(root, st)
         rep["line_fixed"], rep["moved"] = [], []
         # A git-verified move is a fact, not a guess: fix the hand-written line in place.
         for item in stale:
