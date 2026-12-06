@@ -73,12 +73,14 @@ def infer_until(root: str, text: str) -> List[Dict[str, Any]]:
     'until 2026-12-20' / 'until Dec 20'). Only unambiguous patterns."""
     out: List[Dict[str, Any]] = []
     t = text or ""
-    m = re.search(r"\buntil\s+(?:the\s+)?`?([\w./-]+)`?\s+(?:branch\s+)?(?:is\s+|gets\s+|has\s+been\s+|was\s+)?merged", t, re.I) or re.search(
-        r"\buntil\s+(?:the\s+)?branch\s+`?([\w./-]+)`?\s+(?:is\s+|gets\s+)?merged", t, re.I)
-    if m and m.group(1).lower() not in ("branch", "pr", "it", "this", "that", "rewrite", "redesign"):
+    landed = r"(?:is\s+|gets\s+|has\s+been\s+|was\s+)?(?:merged|lands?|landed|goes\s+in|is\s+in\s+main|is\s+in)"
+    m = re.search(r"\buntil\s+(?:\w+'s\s+|the\s+)?`?([\w./-]+)`?\s+(?:branch\s+)?" + landed, t, re.I) or re.search(
+        r"\buntil\s+(?:\w+'s\s+|the\s+)?branch\s+`?([\w./-]+)`?\s+" + landed, t, re.I)
+    if m and m.group(1).lower() not in ("branch", "pr", "it", "this", "that", "rewrite", "redesign", "refactor", "fix", "change"):
         out.append({"kind": "branch_merged", "arg": m.group(1)})
     m = re.search(r"\buntil\s+(?:we\s+)?(?:ship|release|reach|hit|cut)\s+(?:version\s+)?v?(\d+\.\d+(?:\.\d+)?)", t, re.I) or re.search(
-        r"\buntil\s+(?:version\s+|release\s+)?v?(\d+\.\d+(?:\.\d+)?)\s+(?:ships|lands|is\s+(?:released|out|shipped|live|done))", t, re.I)
+        r"\buntil\s+(?:version\s+|release\s+)?v?(\d+\.\d+(?:\.\d+)?)\s+(?:ships|lands|is\s+(?:released|out|shipped|live|done|tagged))", t, re.I) or re.search(
+        r"\buntil\s+(?:version\s+|release\s+|v)(\d+\.\d+(?:\.\d+)?)\b", t, re.I)
     if m:
         out.append({"kind": "version_gte", "arg": m.group(1)})
     m = re.search(r"\b(?:until|till|through|on)\s+(\d{4}-\d{2}-\d{2})\b", t)
