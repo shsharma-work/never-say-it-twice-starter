@@ -226,7 +226,7 @@ def _why_for(root: str, bad: str, good: str, sig: str) -> str:
 
 def generic_reason(why: str) -> bool:
     """True when a lesson's reason is only a generic failure line ('test failed', '# fail 2', 'Exit code 1')."""
-    tail = (why or "").split("with:", 1)[-1].strip().strip("`").lower()
+    tail = (why or "").split("with:", 1)[-1].strip().strip("`'\"").lower()
     return not tail or bool(re.match(r"^(?:[#✖\s]*)?(?:\d+\s+)?(?:tests?\s+)?(?:failed|fail(?:ing)?|exit code \d+|a non-zero exit|error)(?:\s+\d+)?\W*$", tail))
 
 

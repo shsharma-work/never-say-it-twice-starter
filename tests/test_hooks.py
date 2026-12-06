@@ -324,3 +324,14 @@ class SubagentAndCompactTest(HookCase):
         self.assertIsNone(self.decision(self.hook("PreToolUse", tool_name="Write", tool_input={"file_path": p, "content": "x"}))[0])
         self.hook("SessionStart", source="compact")  # the rule was summarised away: show it again
         self.assertEqual(self.decision(self.hook("PreToolUse", tool_name="Write", tool_input={"file_path": p, "content": "x"}))[0], "deny")
+
+
+class GenericLessonTest(HookCase):
+    def test_generic_failure_is_explained_by_the_scripts(self):
+        self.write("CLAUDE.md", "# App\n")
+        self.write("package.json", '{"scripts":{"test":"node --test test/","test:ci":"API_ENV=test node --test test/"}}')
+        self.commit()
+        self.hook("PostToolUseFailure", tool_name="Bash", tool_input={"command": "npm test 2>&1 | tail -20"}, error="Exit code 1\n'test failed'")
+        self.hook("PostToolUse", tool_name="Bash", tool_input={"command": "npm run test:ci"}, tool_response={"stdout": "# pass 7"})
+        led = json.loads(self.read(".claude/lore/ledger.json"))
+        self.assertIn("API_ENV=test", led["entries"][-1]["why"])
