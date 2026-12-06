@@ -1,6 +1,9 @@
 {
   "name": "never-say-it-twice",
-  "owner": { "name": "shsharma-work" },
+  "description": "lore: project memory for Claude Code, a Never say it twice hackathon entry.",
+  "owner": {
+    "name": "shsharma-work"
+  },
   "plugins": [
     {
       "name": "lore",
