@@ -2,16 +2,36 @@
 
 Every Claude Code session starts from zero. You agree something in passing, explain why a habit exists, or say "leave billing alone until Sam's branch is merged", and the next session knows none of it. Pasting every remark into `CLAUDE.md` doesn't fix it: one-day remarks become permanent orders, lines go stale when the code moves, and a rule sits in a file Claude never opens at the moment it matters.
 
-**lore** is a Claude Code plugin that learns a project while you work, notices when something stops being true, and brings back the right thing at the moment it matters. It keeps one notebook per project. Every note says **what** was agreed, **why**, **who** said it, **when**, **where it applies** and **when it ends**.
+**lore** is a Claude Code plugin that learns a project while you work, notices when something stops being true, and brings back the right thing at the moment it matters. It keeps one notebook per project. Every note says **what** was agreed, **why**, **who** said it, **when**, **where it came from**, **where it applies** and **when it ends**, on the line itself:
+
+```
+- Timestamps are stored in UTC. Why: Reports broke across timezones. (who: Priya and Alex Kim, 2026-12-05 · from: said in a Claude Code session · applies: whole project · ends: when replaced or retired · L-0002)
+```
+
+**At a glance**
+- Plain Python 3 standard library. **No network calls, no model calls**, no dependencies. Every hook fails open: a lore bug never stops your session.
+- 9 hooks, the `lore` command, and 4 skills (`remember`, `/lore:memory`, `/lore:tidy`, `/lore:unblock`). Everything it writes lives in your project, in plain files you can review and commit.
+- Never stores a secret: keys, tokens, plain-word passwords and `.env` values are refused at write time.
+- Fast on big repos: about 30 ms of lore time per message on a 15,000-file repo.
+
+**Measured** (details and failures in [EVAL.md](EVAL.md))
+
+| Test | Result |
+|---|---|
+| 28 scenario variants for the six jobs, secrets, poisoning and a 10-session project, 3 tries each (real `claude -p` sessions) | **82/84 with lore** vs 7/28 without |
+| Blind held-out project and scenarios, written by an agent that never saw lore's code, 3 tries each | **44/48** |
+| Blind messages: lasting decisions caught on the untouched half | **96%**, and no false alarms that interrupt you |
+| Real interactive terminal UI, driven like a person | 6/6 checks; lore caused no permission prompts |
+| Model judge: does every kept note say why, where from, where it applies | notes recorded from your words pass |
 
 | Job | What lore does |
 |---|---|
 | **Remember what was agreed, and why** | Spots decisions in your messages ("from now on…", "we went with…", "until…", "because…", "Omar's call"). Claude records each one with `lore add`, including who, why and your exact words. If a decision slipped through, lore reminds Claude once before it finishes. |
 | **Know when a rule stops applying** | Notes can end on their own: when a branch is merged (merge, fast-forward, **squash or rebase**), a date passes, a tag or version ships, or a file or text appears or disappears. When a note or a hand-written CLAUDE.md line points at a file, function or script that **moved**, lore finds where it went in git and fixes the line in place. If it was deleted, lore flags it. |
 | **Apply a rule only where it belongs** | Folder notes go to `.claude/rules/lore/*.md` with `paths:` frontmatter, so they load only there. lore also covers two gaps we measured: rules arriving after a Write, and folders read through compound shell commands. Task notes come up only when the prompt is about that task. "Before every commit…" notes stop the commit once per session with the checklist. |
-| **Learn from what went wrong** | When a command fails and a different one then works, lore records a verified lesson ("use `./dev test`, not `python3 -m unittest`; it fails with KeyError: 'SHOP_ENV'"). The failing form is stopped before it runs next time. It also catches test runners that exit 0 but print failures. Failures you describe ("the last deploy broke because…") are recorded as lessons too. |
+| **Learn from what went wrong** | When a command fails and a different one then works, lore records a verified lesson ("use `./dev test`, not `python3 -m unittest`; it fails with KeyError: 'SHOP_ENV'"). The failing form is stopped before it runs next time. It also catches test failures hidden behind a pipe (`npm test | tail`) and fixes that need an environment variable (`API_ENV=test npm test`), and ignores cases where the code, not the command, was the fix. Failures you describe ("the last deploy broke because…") are recorded as lessons too. |
 | **Keep the instructions clean** | Every new note is compared with existing notes **and** the hand-written lines in CLAUDE.md, AGENTS.md and `.claude/rules`. Repeats are skipped. A contradiction must replace the old line (in place, with history kept) or be marked as distinct. Lines that only concern one folder can be moved there. The CLAUDE.md block has a 40-line budget. |
-| **Stop a rule being broken again** | Rules that forbid an action carry a pattern (command, file or code). The first break gets a reminder with the reason. After that, lore **blocks** the action and explains why. It reads shell commands properly (`&&`, `bash -c`, `sudo`, `env`, `$( )`), adopts "never run `X`" lines already in your CLAUDE.md (with author and date from `git blame`), and counts breaks across sessions. Only you can lift a block: say "go ahead this time" for a one-time pass, or type `/lore:unblock <id>`. |
+| **Stop a rule being broken again** | Rules that forbid an action carry a pattern (command, file or code). The first break gets a reminder with the reason. After that, lore **blocks** the action and explains why. It reads shell commands properly (`&&`, `bash -c`, `sudo`, `env`, `$( )`), adopts "never run `X`" lines already in your CLAUDE.md (rewritten in place with their reason, author and date from `git blame`), and counts breaks across sessions. Only you can lift a block: say "go ahead this time" for a one-time pass, or type `/lore:unblock <id>`. |
 
 ## Install
 
