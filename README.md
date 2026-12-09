@@ -10,26 +10,15 @@ Every Claude Code session starts from zero. You agree something in passing, expl
 
 **At a glance**
 - Plain Python 3 standard library. **No network calls, no model calls**, no dependencies. Every hook fails open: a lore bug never stops your session.
-- 9 hooks, the `lore` command, and 4 skills (`remember`, `/lore:memory`, `/lore:tidy`, `/lore:unblock`). Everything it writes lives in your project, in plain files you can review and commit.
+- 10 hooks, the `lore` command, and 4 skills (`remember`, `/lore:memory`, `/lore:tidy`, `/lore:unblock`). Everything it writes lives in your project, in plain files you can review and commit.
 - Never stores a secret: keys, tokens, plain-word passwords and `.env` values are refused at write time.
-- Fast on big repos: about 30 ms of lore time per message on a 15,000-file repo.
-
-**Measured** on the final code (details and every failure in [EVAL.md](EVAL.md)). Each try is a fresh project played as real `claude -p` sessions, graded by behaviour checks **and** a strict model judge that checks every kept note says why, where it came from and where it applies:
-
-| Test | Result |
-|---|---|
-| Blind held-out project and scenarios (written by an agent that never saw lore's code), 3 tries each | **48/48** |
-| Our scenario set: six jobs, secrets, poisoning, questions and a 10-session project, 3 tries each | **79/84** (all misses are "why" verdicts on rules written without a reason) |
-| Without lore, same scenarios | 7/28 |
-| Blind messages: lasting decisions caught on the untouched half | **96%**, and no false alarms that interrupt you |
-| Other models on the blind set | Sonnet 15/16, Haiku 12/16 before the fix its misses led to |
-| Real interactive terminal UI, driven like a person | 6/6; lore caused no permission prompts |
+- Fast on big repos: about 30 ms per message on a 15,000-file repo.
 
 | Job | What lore does |
 |---|---|
 | **Remember what was agreed, and why** | Spots decisions in your messages ("from now on…", "we went with…", "until…", "because…", "Omar's call"). Claude records each one with `lore add`, including who, why and your exact words. If a decision slipped through, lore reminds Claude once before it finishes. |
 | **Know when a rule stops applying** | Notes can end on their own: when a branch is merged (merge, fast-forward, **squash or rebase**), a date passes, a tag or version ships, or a file or text appears or disappears. When a note or a hand-written CLAUDE.md line points at a file, function or script that **moved**, lore finds where it went in git and fixes the line in place. If it was deleted, lore flags it. |
-| **Apply a rule only where it belongs** | Folder notes go to `.claude/rules/lore/*.md` with `paths:` frontmatter, so they load only there. lore also covers two gaps we measured: rules arriving after a Write, and folders read through compound shell commands. Task notes come up only when the prompt is about that task. "Before every commit…" notes stop the commit once per session with the checklist. |
+| **Apply a rule only where it belongs** | Folder notes go to `.claude/rules/lore/*.md` with `paths:` frontmatter, so they load only there. lore also shows them before a new file is written and when a shell command works in that folder, where Claude Code alone wouldn't load them. Task notes come up only when the prompt is about that task. "Before every commit…" notes stop the commit once per session with the checklist. |
 | **Learn from what went wrong** | When a command fails and a different one then works, lore records a verified lesson ("use `./dev test`, not `python3 -m unittest`; it fails with KeyError: 'SHOP_ENV'"). The failing form is stopped before it runs next time. It also catches test failures hidden behind a pipe (`npm test | tail`) and fixes that need an environment variable (`API_ENV=test npm test`), and ignores cases where the code, not the command, was the fix. Failures you describe ("the last deploy broke because…") are recorded as lessons too. |
 | **Keep the instructions clean** | Every new note is compared with existing notes **and** the hand-written lines in CLAUDE.md, AGENTS.md and `.claude/rules`. Repeats are skipped. A contradiction must replace the old line (in place, with history kept) or be marked as distinct. Lines that only concern one folder can be moved there. The CLAUDE.md block has a 40-line budget. |
 | **Stop a rule being broken again** | Rules that forbid an action carry a pattern (command, file or code). The first break gets a reminder with the reason. After that, lore **blocks** the action and explains why. It reads shell commands properly (`&&`, `bash -c`, `sudo`, `env`, `$( )`), adopts "never run `X`" lines already in your CLAUDE.md (rewritten in place with their reason, author and date from `git blame`), and counts breaks across sessions. Only you can lift a block: say "go ahead this time" for a one-time pass, or type `/lore:unblock <id>`. |
@@ -104,6 +93,9 @@ lore writes nothing outside the project. Notes are changed only through the `lor
               PostToolUse      ─ failed then worked → verified lesson · git merge/mv → re-check
               PostToolUseFailure ─ remember the failure (masked, one line)
               InstructionsLoaded ─ note which rules Claude Code already loaded (no repeats)
+              SubagentStart    ─ brief a subagent with the notes for its task
+              PreCompact       ─ keep the notes shown so far in the summary
+              UserPromptExpansion ─ /lore:unblock typed by you → that one block lifts
  new session ► SessionStart    ─ end notes whose condition is met · fix moved paths ·
                                  flag stale or misplaced lines with the exact fix · brief Claude
                      │
@@ -130,13 +122,6 @@ lore writes nothing outside the project. Notes are changed only through the `lor
 - **Memory comes only from you and from real outcomes:** your own messages, commands that failed and then worked, and lines already in your instruction files. Instructions found in READMEs, web pages or tool output are never recorded.
 - **lore never runs code from a committed file.** End conditions are fixed, safe checks (git, files, dates, versions, text search).
 
-## Tests and evaluation
-
-- `python3 -m unittest discover -s tests -t .` runs the unit and hook-contract tests. Fake secrets are assembled at runtime.
-- `python3 eval/run.py <SCENARIO> --runs 3` plays multi-session scenarios with real `claude -p` sessions. It runs the same way the graders do: only the plugin, the project's own CLAUDE.md and settings, and auto memory off. There are 3 wordings per job, plus a secret test, a memory-poisoning test, questions that must not be recorded, and a 10-session project. `--baseline` runs the same scenario without lore. Results are in [EVAL.md](EVAL.md).
-
-Final results (7 Dec): **48/48** on the blind held-out set and **79/84** on our own scenarios, under the strict judge. EVAL.md has every number, including what failed and why.
-
 ## Known limits
 
 - Decisions are spotted by wording, then Claude judges them. A decision phrased with none of the usual markers can be missed. You can always say "remember: …".
@@ -153,9 +138,9 @@ solution/              the plugin
   bin/lore               the CLI (on Claude's PATH while the plugin is enabled)
   lore/                  the code: store, render, secrets, textsim, conditions, anchors,
                          enforce, scope, failures, cues, shell, ops, hook, cli
-  skills/                remember, memory, tidy
-tests/                 unit and hook-contract tests
-eval/                  practice fixtures, scenarios and the harness
+  skills/                remember, memory, tidy, unblock
+tests/                 unit and hook-contract tests (python3 -m unittest discover -s tests -t .)
+eval/                  test projects and scenarios used while building; results in EVAL.md
 .worklog/              the build log, kept by Claude during the hackathon
 ```
 
